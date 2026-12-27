@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.3.3 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.4.0 — загальний дашборд енергосистеми для Home Assistant.
  * Сцени — власний 3D-рендер (Blender), зроблений для цієї картки. */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.3.3";
+const TAG = "energy-home-overview-card", VERSION = "0.4.0";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -129,8 +129,8 @@ const DEV = {
   home: ["Будинок", keys("home_", "load_")],
   heat: ["Котельня", keys("heat_")],
 };
-const COL = { solis:100, micro:268, fox:436, deye:612, battery:788, msb:956 };
-const BUS = 672, MX = 1165;
+const COL = { solis:103, micro:254, fox:406, deye:562, battery:724, msb:878 };
+const BUS = 672, MX = 1084;
 const AMBER = "#ffbe45", BLUE = "#86ceff", GREEN = "#8ff0a8", RED = "#ff8273", INK = "#f3f7fb";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -139,8 +139,17 @@ const pw = v => v == null ? "—" : Math.abs(v) < 999.5 ? `${nf(Math.round(v) ||
 const UNIT = { W:"Вт", kW:"кВт", V:"В", A:"А", Hz:"Гц", kWh:"кВт·год", MWh:"МВт·год", Wh:"Вт·год" };
 const DEAD = ["unavailable", "unknown", "none", ""];
 
-const HX = 1465, PX = 1306;
+const HX = 1427, PX = 1225;
 const same = s => String(s ?? "").trim().toLowerCase().replace(/[авеікмнорстух]/g, c => "abeikmhopctyx"["авеікмнорстух".indexOf(c)]);
+const SEASONS = [["auto", "Авто"], ["winter", "Зима"], ["spring", "Весна"], ["summer", "Літо"], ["autumn", "Осінь"]];
+const TIMES = [["auto", "Авто"], ["day", "До обіду"], ["afternoon", "Після обіду"], ["evening", "Вечір"], ["night", "Ніч"]];
+const STORE = "energy-home-overview-card.view";
+// «23:30», «23:30:00», 23.5 або 1410 (так YAML читає 23:30 без лапок) → години.
+const hour = v => {
+  if (v == null || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? (v > 24 ? v / 60 : v) % 24 : null;
+  const m = String(v).match(/^(\d{1,2})(?::(\d{2}))?(?::\d{2})?$/); return m && +m[1] < 25 && +(m[2] ?? 0) < 60 ? (+m[1] + (m[2] ?? 0) / 60) % 24 : null;
+};
 class EnergyOverviewCard extends HTMLElement {
   static getStubConfig() { return { type:`custom:${TAG}` }; }
   static getConfigForm() {
@@ -148,18 +157,22 @@ class EnergyOverviewCard extends HTMLElement {
     const group = (name, title, list, icon) => ({ type:"expandable", name, title, icon, flatten:true, schema:list });
     const icons = { meter:"mdi:meter-electric", solis:"mdi:solar-power", micro:"mdi:solar-panel", fox:"mdi:solar-panel", deye:"mdi:home-battery", battery:"mdi:battery", msb:"mdi:solar-power-variant", home:"mdi:home-lightning-bolt", heat:"mdi:water-boiler" };
     const labels = {
-      title:"Заголовок", season:"Сезон", scene:"Час доби", invert_meter:"Лічильник: змінити знак (плюс має означати споживання)",
+      title:"Заголовок", season:"Пора року", scene:"Час доби", invert_meter:"Лічильник: змінити знак (плюс має означати споживання)",
       invert_battery:"Акумулятор: змінити знак (плюс має означати розряд)", micro_on_gen_port:"Мікроінвертор Deye підключено до порту GEN",
       fox_on_gen_port:"Мікроінвертор Fox підключено до порту GEN", voltage_min:"Нижня межа напруги, В", voltage_max:"Верхня межа напруги, В",
       loads:"Споживачі та інші сутності під сценою", hide:"Приховати обладнання", animation:"Анімація потоків",
+      day_start:"«До обіду» починається о", afternoon_start:"«Після обіду» починається о", evening_start:"«Вечір» починається о", night_start:"«Ніч» починається о",
+      view_menu:"Меню вигляду на картці (натискання на годинник)",
     };
     const pick = options => ({ select:{ mode:"dropdown", options:options.map(([value, label]) => ({ value, label })) } });
     return {
       schema:[
         { name:"title", selector:{ text:{} } },
         group("look", "Вигляд", [
-          { name:"season", selector:pick([["auto", "Авто"], ["winter", "Зима"], ["spring", "Весна"], ["summer", "Літо"], ["autumn", "Осінь"]]) },
-          { name:"scene", selector:pick([["auto", "Авто"], ["day", "День"], ["afternoon", "Після обіду"], ["evening", "Сутінки"], ["night", "Ніч"]]) },
+          { name:"season", selector:pick(SEASONS) },
+          { name:"scene", selector:pick(TIMES) },
+          ...["day_start", "afternoon_start", "evening_start", "night_start"].map(name => ({ name, selector:{ time:{ no_second:true } } })),
+          { name:"view_menu", selector:{ boolean:{} } },
           { name:"animation", selector:{ boolean:{} } },
           { name:"hide", selector:{ select:{ multiple:true, options:["solis", "micro", "fox", "msb", "heat"].map(value => ({ value, label:DEV[value][0] })) } } },
         ], "mdi:palette"),
@@ -172,7 +185,8 @@ class EnergyOverviewCard extends HTMLElement {
         { name:"loads", selector:{ entity:{ multiple:true } } },
       ],
       computeLabel:s => labels[s.name] ?? F[s.name]?.[0] ?? s.title ?? s.name,
-      computeHelper:s => F[s.name] ? "Порожньо = знайти автоматично за назвою" : undefined,
+      computeHelper:s => F[s.name] ? "Порожньо = знайти автоматично за назвою"
+        : { day_start:"Порожньо = зі сходом сонця", afternoon_start:"Порожньо = 12:00", evening_start:"Порожньо = із заходом сонця", night_start:"Порожньо = 23:00, узимку 22:30", view_menu:"Вибір у меню зберігається лише в цьому браузері" }[s.name],
     };
   }
 
@@ -181,6 +195,9 @@ class EnergyOverviewCard extends HTMLElement {
     if (config.loads && !Array.isArray(config.loads)) throw new Error("loads має бути списком сутностей");
     if (config.hide && !Array.isArray(config.hide)) throw new Error("hide має бути списком");
     this.config = config; this.ids = null; this.sceneKey = "";
+    // Вибір з меню діє, доки в налаштуваннях картки не змінили пору року чи час доби.
+    this.sig = `${config.season ?? "auto"}|${config.scene ?? "auto"}`; this.view = {};
+    if (config.view_menu !== false) try { const v = JSON.parse(localStorage.getItem(STORE)); if (v?.sig === this.sig) this.view = v; } catch {}
     if (this._hass) this.hass = this._hass;
   }
   getCardSize() { return 12; }
@@ -248,7 +265,8 @@ class EnergyOverviewCard extends HTMLElement {
   model() {
     const n = k => this.num(k), c = this.config, hidden = new Set(c.hide ?? []);
     const sum = (...a) => { const b = a.filter(x => x != null); return b.length ? b.reduce((x, y) => x + y, 0) : null; };
-    const sunUp = this._hass.states["sun.sun"]?.state !== "below_horizon";
+    const sun = this._hass.states["sun.sun"], el = Number(sun?.attributes?.elevation ?? NaN);
+    const sunUp = Number.isFinite(el) ? el > 6 : sun?.state !== "below_horizon"; // до 6° над обрієм інвертори вже або ще сплять
     const volts = [1, 2, 3].map(i => n(`grid_l${i}_voltage`)), flag = this.st("grid_connected")?.state;
     const known = volts.filter(v => v != null);
     const grid = flag === "off" ? "off" : flag === "on" ? "on" : known.length ? (Math.max(...known) > 80 ? "on" : "off") : "unknown";
@@ -296,10 +314,18 @@ class EnergyOverviewCard extends HTMLElement {
   scene() {
     const tz = this._hass.config?.time_zone;
     const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone:tz, month:"numeric", hour:"numeric", minute:"numeric", hourCycle:"h23" }).formatToParts(this.now?.() ?? new Date()).map(x => [x.type, +x.value]));
-    const season = ["winter", "spring", "summer", "autumn"].includes(this.config.season) ? this.config.season : ["winter", "spring", "summer", "autumn"][Math.floor(p.month % 12 / 3)];
-    const t = p.hour + p.minute / 60, down = this._hass.states["sun.sun"]?.state === "below_horizon";
-    const time = this.config.scene && this.config.scene !== "auto" ? this.config.scene
-      : (season === "winter" ? t >= 22.5 || t < 5 : t >= 23 || t < 4) ? "night" : down ? "evening" : t >= 12 ? "afternoon" : "day";
+    const pick = (list, ...v) => { const x = v.find(x => list.some(([k]) => k === x)); return x === "auto" ? null : x; };
+    const season = pick(SEASONS, this.view.season, this.config.season) ?? ["winter", "spring", "summer", "autumn"][Math.floor(p.month % 12 / 3)];
+    const t = p.hour + p.minute / 60, down = this._hass.states["sun.sun"]?.state === "below_horizon", c = this.config;
+    const ds = hour(c.day_start), as = hour(c.afternoon_start) ?? 12, es = hour(c.evening_start), ns = hour(c.night_start) ?? (season === "winter" ? 22.5 : 23), ne = ds ?? (season === "winter" ? 5 : 4);
+    const within = (from, to) => from <= to ? t >= from && t < to : t >= from || t < to;
+    const auto = () => {
+      if (within(ns, ne)) return "night";
+      if (es != null ? within(es, ns) : down && t >= 12) return "evening"; // вечір: за годинником або після заходу сонця
+      if (ds == null && down && t < 12) return "evening";                  // світанкові сутінки
+      return within(as, es ?? ns) ? "afternoon" : "day";
+    };
+    const time = pick(TIMES, this.view.scene, c.scene) ?? auto();
     return { season, time, dark:time === "night" || time === "evening" };
   }
 
@@ -312,8 +338,8 @@ class EnergyOverviewCard extends HTMLElement {
       <text class="v" x="${x}" y="${y + 52}" data-v="${id}"></text><text class="s" x="${x}" y="${y + 76}" data-s="${id}"></text>`;
     const dev = (id, body) => `<g class="dev" data-dev="${id}" role="button" tabindex="0" aria-label="${esc(DEV[id][0])}: докладно">${body}</g>`;
     // Приховане обладнання закриваємо тим самим місцем порожнього фону.
-    const cover = id => `<filter id="f-${id}" x="-20%" width="140%" y="-20%" height="140%"><feGaussianBlur stdDeviation="7"/></filter><mask id="k-${id}" maskUnits="userSpaceOnUse" x="0" y="270" width="1056" height="290"><rect x="${COL[id] - 76}" y="285" width="152" height="290" fill="#fff" filter="url(#f-${id})"/></mask><image href="${BASE}wall-${key}.webp${VER}" x="0" y="270" width="1056" height="290" preserveAspectRatio="none" mask="url(#k-${id})"/>`;
-    const col = id => hide.has(id) ? cover(id) : dev(id, `<rect class="hit" x="${COL[id] - 80}" y="280" width="160" height="364"/>${plate(id, COL[id], 556, 158)}`);
+    const cover = id => `<filter id="f-${id}" x="-20%" width="140%" y="-20%" height="140%"><feGaussianBlur stdDeviation="7"/></filter><mask id="k-${id}" maskUnits="userSpaceOnUse" x="0" y="270" width="1056" height="382"><rect x="${COL[id] - (id === "msb" ? 92 : 70)}" y="285" width="${id === "msb" ? 162 : 140}" height="355" fill="#fff" filter="url(#f-${id})"/></mask><image href="${BASE}wall-${key}.webp${VER}" x="0" y="270" width="1056" height="382" preserveAspectRatio="none" mask="url(#k-${id})"/>`;
+    const col = id => hide.has(id) ? cover(id) : dev(id, `<rect class="hit" x="${COL[id] - 74}" y="280" width="148" height="364"/>${plate(id, COL[id], 556, 146)}`);
     const kpi = ["Генерація", "Споживання", "Мережа", "Акумулятор", "Власна енергія"].map((t, i) => `<g data-k="${i}"><text class="kn" x="${370 + i * 250}" y="34">${t}</text><text class="kv" x="${370 + i * 250}" y="73" data-kv="${i}"></text></g>`).join("");
     const m0 = MX - 105, dx = COL.deye - 30;
     const meter = dev("meter", `<rect class="hit" x="${m0}" y="232" width="210" height="376"/>
@@ -321,11 +347,12 @@ class EnergyOverviewCard extends HTMLElement {
       <rect x="${m0 + 17}" y="281" width="176" height="230" rx="6" fill="${d ? "#b9e3c2" : "#c5d3bd"}"/><path d="M${m0 + 17} 281h176v60l-176 90z" fill="#fff" opacity=".13"/>
       <text class="lcd big" x="${MX}" y="327" data-m="p"></text><text class="lcd dir" x="${MX}" y="352" data-m="dir"></text>
       ${[0, 1, 2].map(i => { const y = 384 + i * 45; return `<text class="lcd l" x="${m0 + 27}" y="${y}">L${i + 1}</text><text class="lcd u" x="${m0 + 55}" y="${y}" data-m="u${i}"></text><text class="lcd w" x="${m0 + 184}" y="${y}" data-m="w${i}"></text>
-        <rect x="${m0 + 28}" y="${y + 8}" width="156" height="7" rx="3.5" fill="#17251b" opacity=".16"/><rect data-m="b${i}" x="${m0 + 28}" y="${y + 8}" width="0" height="7" rx="3.5" fill="#17251b"/>`; }).join("")}
+        <rect x="${m0 + 28}" y="${y + 8}" width="156" height="7" rx="3.5" fill="#17251b" opacity=".16" class="ph"/><rect data-m="b${i}" x="${m0 + 28}" y="${y + 8}" width="0" height="7" rx="3.5" fill="#17251b" class="ph"/>`; }).join("")}
+      <text class="lcd big1" x="${MX}" y="392" data-m="n1"></text><text class="lcd big2" x="${MX}" y="448" data-m="n2"></text>
       <circle class="led" cx="${m0 + 30}" cy="545" r="6"/><text class="mt sm" x="${m0 + 43}" y="550" style="text-anchor:start" data-m="led"></text>
       <text class="mt sm" x="${MX}" y="571" data-m="imp"></text><text class="mt sm" x="${MX}" y="591" data-m="exp"></text>`);
-    const tri = [-7, 0, 7].map((o, i) => `<g class="wire core" data-w="home${i}"><path class="flow" d="M${m0 + 206} ${582 + o}H1343"/></g>`).join("");
-    const cells = [0, 1, 2, 3].flatMap(i => [0, 1, 2, 3, 4].map(k => `<rect data-soc="${i * 5 + k}" x="${746 + k * 7.6}" y="${443 + i * 27.2}" width="5" height="8"/>`)).join("");
+    const tri = [-7, 0, 7].map((o, i) => `<g class="wire core" data-w="home${i}"><path class="flow" d="M${m0 + 206} ${582 + o}H1262"/></g>`).join("");
+    const cells = [0, 1, 2, 3].flatMap(i => [0, 1, 2, 3, 4].map(k => `<rect data-soc="${i * 5 + k}" x="${COL.battery - 42 + k * 7.6}" y="${443 + i * 27.2}" width="5" height="8"/>`)).join("");
     return `<ha-card><div class="stage ${d ? "dark" : "light"}"><div class="far" style="background-image:url(${BASE}scene-${key}.webp${VER})"></div>
       <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Схема енергосистеми"><image href="${BASE}scene-${key}.webp${VER}" x="-200" y="0" width="2000" height="900"/>
         ${wire("grid", "ac", `M${PX - 24} 200V412Q${PX - 24} 420 ${MX + 110} 420`)}
@@ -333,20 +360,20 @@ class EnergyOverviewCard extends HTMLElement {
         ${wire("meterbus", "ac", `M${MX} ${BUS}V612`)}
         ${["solis", "micro", "fox"].map(id => hide.has(id) ? "" : wire(id, "ac", `M${COL[id]} 642V${BUS}`)).join("")}${wire("deye", "ac", `M${dx} 642V${BUS}`)}
         ${wire("bus1", "bus", `M${COL.solis} ${BUS}H${COL.micro}`)}${wire("bus2", "bus", `M${COL.micro} ${BUS}H${COL.fox}`)}${wire("bus3", "bus", `M${COL.fox} ${BUS}H${dx}`)}${wire("bus4", "bus", `M${dx} ${BUS}H${MX}`)}
-        ${wire("ups1", "ups", `M${COL.deye + 30} 646V694Q${COL.deye + 32} 712 ${COL.deye + 56} 712H1346Q1370 710 1370 686V622`)}${tri}
+        ${wire("ups1", "ups", `M${COL.deye + 30} 646V694Q${COL.deye + 32} 712 ${COL.deye + 56} 712H1265Q1289 710 1289 686V622`)}${tri}
         ${wire("bat", "dc", `M${COL.deye + 58} 500H${COL.battery - 60}`)}${hide.has("msb") ? "" : wire("msb", "dc", `M${COL.msb - 39} 500H${COL.battery + 60}`)}${cells}
-        ${Object.keys(COL).map(col).join("")}
+        ${Object.keys(COL).sort((a, b) => hide.has(b) - hide.has(a)).map(col).join("")}
         ${meter}
-        ${dev("home", `<rect class="hit" x="1350" y="270" width="235" height="236"/>${plate("home", HX, 272, 226)}`)}
-        <text class="avr" x="1370" y="580">АВР</text><circle data-avr cx="1370" cy="598" r="7" stroke="#0c1218" stroke-width="2"/>
-        ${hide.has("heat") ? "" : dev("heat", `<rect class="hit" x="1400" y="514" width="190" height="164"/><rect class="plate" x="1284" y="726" width="304" height="156" rx="12"/>
+        ${dev("home", `<rect class="hit" x="1262" y="270" width="330" height="240"/>${plate("home", HX, 258, 226)}`)}
+        <text class="avr" x="1289" y="580">АВР</text><circle data-avr cx="1289" cy="598" r="7" stroke="#0c1218" stroke-width="2"/>
+        ${hide.has("heat") ? "" : dev("heat", `<rect class="hit" x="1322" y="514" width="266" height="164"/><rect class="plate" x="1284" y="726" width="304" height="156" rx="12"/>
           <text class="n" x="1300" y="750" style="text-anchor:start">Котельня</text><text class="s" x="1572" y="750" style="text-anchor:end" data-h="bat"></text>
           ${[["heat_t1", "Суміш ТВ"], ["heat_t2", "ТВ котел"], ["heat_t3", "Кімната"], ["heat_t4", "Опалення"]].map(([k, t], i) => { const x = 1300 + (i % 2) * 140, y = 779 + (i >> 1) * 47; return `<text class="s" x="${x}" y="${y}" style="text-anchor:start">${t}</text><text class="t" x="${x}" y="${y + 23}" data-h="${k}"></text>`; }).join("")}
           ${[["heat_boiler_1", "Бойлер 1", 1306], ["heat_boiler_2", "Бойлер 2", 1404], ["heat_gas", "Газ", 1504]].map(([k, t, x]) => `<circle cx="${x}" cy="867" r="5" data-d="${k}"/><text class="s" x="${x + 10}" y="872" style="text-anchor:start">${t}</text>`).join("")}`)
-          + [["heat_boiler_1", 1424, 588], ["heat_boiler_2", 1463, 588], ["heat_gas", 1505, 560]].map(([k, x, y]) => `<circle class="heat" cx="${x}" cy="${y}" r="7" data-lamp="${k}"/>`).join("")}
-        <g class="pill"><rect class="plate" x="1352" y="230" width="226" height="34" rx="17"/><circle data-g="dot" cx="1372" cy="247" r="6"/><text class="s" x="1472" y="253" data-g="txt"></text></g>
-        <rect x="-1200" y="-2" width="4000" height="96" fill="#0b1725" fill-opacity=".9"/>
-        <text class="clock" x="48" y="54" data-c="t"></text><text class="kn" x="48" y="80" style="text-anchor:start" data-c="d"></text>${kpi}
+          + [["heat_boiler_1", 1354, 588], ["heat_boiler_2", 1406, 588], ["heat_gas", 1471, 560]].map(([k, x, y]) => `<circle class="heat" cx="${x}" cy="${y}" r="7" data-lamp="${k}"/>`).join("")}
+        <g class="pill"><rect class="plate" x="1314" y="217" width="226" height="34" rx="17"/><circle data-g="dot" cx="1334" cy="234" r="6"/><text class="s" x="1434" y="240" data-g="txt"></text></g>
+        <rect class="bar" x="-1200" y="-2" width="4000" height="96" fill="#0b1725" fill-opacity=".9"/>
+        ${this.config.view_menu === false ? "<g>" : `<g class="dev" data-dev="view" role="button" tabindex="0" aria-label="Пора року й час доби"><rect class="hit focus" x="30" y="6" width="226" height="82" rx="10"/><path class="gear" d="M176 40h34M176 50h34M176 60h34"/><circle class="knob" cx="186" cy="40" r="4.5"/><circle class="knob" cx="201" cy="50" r="4.5"/><circle class="knob" cx="191" cy="60" r="4.5"/>`}<text class="clock" x="48" y="54" data-c="t"></text><text class="kn" x="48" y="80" style="text-anchor:start" data-c="d"></text></g>${kpi}
       </svg></div>
       <div class="tiles"></div><div class="loads"></div><div class="note"></div>
       <aside class="drawer" hidden></aside></ha-card>`;
@@ -370,6 +397,12 @@ class EnergyOverviewCard extends HTMLElement {
   }
   onClick(e) {
     const close = e.target.closest("[data-close]"), more = e.target.closest("[data-e]"), dev = e.target.closest("[data-dev]");
+    const set = e.target.closest("[data-set]");
+    if (set) {
+      this.view = { ...this.view, sig:this.sig, [set.dataset.set]:set.dataset.val };
+      try { localStorage.setItem(STORE, JSON.stringify(this.view)); } catch {}
+      this.refresh(); this.shadowRoot.querySelector(`[data-set="${set.dataset.set}"][data-val="${set.dataset.val}"]`)?.focus({ preventScroll:true }); return;
+    }
     if (close) this.open = null;
     else if (more) { this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles:true, composed:true, detail:{ entityId:more.dataset.e } })); return; }
     else if (dev) this.open = this.open === dev.dataset.dev ? null : dev.dataset.dev;
@@ -404,12 +437,12 @@ class EnergyOverviewCard extends HTMLElement {
     q("[data-broken]").style.display = off ? "" : "none"; q("[data-avr]").style.fill = off ? "#ff5a4a" : "#46e07a";
     root.querySelectorAll("[data-soc]").forEach(el => { const i = +el.dataset.soc, k = i % 5; el.style.fill = m.soc != null && m.soc > k * 20 ? (m.soc < 25 ? "#ff6a50" : "#46e07a") : "#2a333b"; });
 
-    const words = { gen:"генерує", idle:"очікує", sleep:"спить до світанку", lost:"немає зв’язку", unbound:"не прив’язано" };
+    const words = { gen:"генерує", idle:"очікує", sleep:"спить", lost:"немає зв’язку", unbound:"не прив’язано" };
     const today = k => { const v = this.num(k); return v == null ? null : `${nf(v, 1)} кВт·год`; };
     const T = {};
     for (const id of ["solis", "micro", "fox", "msb"]) {
       const s = m.status[id]; if (!s) continue;
-      T[id] = [s === "sleep" ? "0 Вт" : pw(m.src[id]), s === "gen" || s === "idle" ? today(`${id}_today`) ? `за день ${today(`${id}_today`)}` : words[s] : words[s], s === "gen" ? AMBER : s === "lost" ? RED : null];
+      T[id] = [s === "sleep" ? "0 Вт" : pw(m.src[id]), s === "gen" || s === "idle" ? today(`${id}_today`) ? `день ${today(`${id}_today`)}` : words[s] : words[s], s === "gen" ? AMBER : s === "lost" ? RED : null];
     }
     T.deye = [pw(m.pv), off && m.ups > 4 ? `резерв ${pw(m.ups)}` : m.deyeBus == null ? "немає даних" : m.deyeBus < -4 ? `бере ${pw(-m.deyeBus)}` : m.deyeBus > 4 ? `у шину ${pw(m.deyeBus)}` : "очікує", m.pv > 5 ? AMBER : null];
     const batWord = m.batNet == null ? "немає даних" : m.batNet > 4 ? "розряд" : m.batNet < -4 ? "заряд" : "спокій", batColor = m.batNet > 4 ? GREEN : m.batNet < -4 ? AMBER : null;
@@ -432,6 +465,7 @@ class EnergyOverviewCard extends HTMLElement {
     const lo = this.config.voltage_min ?? 207, hi = this.config.voltage_max ?? 253, peak = Math.max(500, ...m.phases.map(p => Math.abs(p ?? 0)));
     const dir = off ? "Мережі немає" : m.meter == null ? "немає даних" : m.meter > 4 ? "← З мережі" : m.meter < -4 ? "→ У мережу" : "Баланс";
     text('[data-m="p"]', pw(m.meter == null ? null : Math.abs(m.meter))); text('[data-m="dir"]', dir);
+    const [n1, n2] = pw(m.meter == null ? null : Math.abs(m.meter)).split(/ (?=\S+$)/); text('[data-m="n1"]', off ? "0" : n1); text('[data-m="n2"]', off ? "немає" : n2 ?? "");
     m.phases.forEach((p, i) => {
       const v = m.volts[i], bad = v != null && (v < lo || v > hi);
       text(`[data-m="u${i}"]`, v == null ? "—" : `${nf(v, 0)} В`, bad ? "#b3140a" : null);
@@ -453,7 +487,7 @@ class EnergyOverviewCard extends HTMLElement {
 
     T.meter = [K[2][0], dir.replace(/^[←→] /, ""), K[2][1]];
     q(".tiles").innerHTML = `<p><span>Генерація</span><b style="color:${K[0][1] ?? INK}">${esc(K[0][0])}</b><small>Власна енергія ${esc(K[4][0])}</small></p>` + ["meter", "home", "heat", "battery", "deye", "solis", "micro", "fox", "msb"].filter(id => T[id]).map(id =>
-      `<button data-dev="${id}"><span>${esc(DEV[id][0])}</span><b style="color:${T[id][2] ?? INK}">${esc(T[id][0])}</b><small>${esc(T[id][1])}</small></button>`).join("");
+      `<button data-dev="${id}"><span>${esc(DEV[id][0])}</span><b style="color:${T[id][2] ?? INK}">${esc(T[id][0])}</b><small>${esc(T[id][1])}</small></button>`).join("") + (this.config.view_menu === false ? "" : `<button data-dev="view"><span>Вигляд сцени</span><b>${SEASONS.find(([k]) => this.sceneKey.startsWith(k))[1]}</b><small>${TIMES.find(([k]) => this.sceneKey.endsWith(`-${k}`))[1].toLowerCase()}</small></button>`);
     q(".loads").innerHTML = (this.config.loads ?? []).map(x => {
       const id = x.entity ?? x, s = this._hass.states[id], u = s?.attributes?.unit_of_measurement;
       const v = !s ? "не знайдено" : s.state === "on" ? "увімк." : s.state === "off" ? "вимк." : DEAD.includes(s.state) ? "недоступно" : `${String(s.state).replace(".", ",")}${u ? ` ${UNIT[u] ?? u}` : ""}`;
@@ -466,6 +500,12 @@ class EnergyOverviewCard extends HTMLElement {
   drawer() {
     const el = this.shadowRoot.querySelector(".drawer"); if (!el) return;
     el.hidden = !this.open; if (!this.open) { el.innerHTML = ""; el.dataset.id = ""; return; }
+    if (this.open === "view") {
+      const now = this.scene(), row = (key, title, list, auto) => `<h3>${title}</h3><div class="chips">${list.map(([v, t]) => { const cur = this.view[key] ?? this.config[key] ?? "auto"; return `<button data-set="${key}" data-val="${v}" aria-pressed="${cur === v}">${t}${v === "auto" && cur === "auto" ? ` · ${list.find(([k]) => k === auto)[1].toLowerCase()}` : ""}</button>`; }).join("")}</div>`;
+      const html = `<header><h2>Вигляд сцени</h2><button data-close aria-label="Закрити">×</button></header><div class="rows">${row("season", "Пора року", SEASONS, now.season)}${row("scene", "Час доби", TIMES, now.time)}<p>Вибір діє лише в цьому браузері. Години початку задають у редакторі картки.</p></div>`;
+      if (el.dataset.id !== "view" || el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+      el.dataset.id = "view"; return;
+    }
     const [title, list] = DEV[this.open], rows = [], miss = [];
     for (const k of list) {
       const s = this.st(k); if (!s) { miss.push(F[k][0]); continue; }
@@ -510,16 +550,19 @@ text{fill:${INK};text-anchor:middle;font-variant-numeric:tabular-nums}
 .note{padding:8px 14px 12px;font-size:14px;color:${RED}}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:start}button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
 .loads button{background:#1a2a3c;border-radius:10px;padding:10px 14px;min-height:44px;display:flex;gap:10px;align-items:center;font-size:15px}.loads .on b{color:${AMBER}}
-.drawer{position:absolute;inset:12px 12px 12px auto;width:min(360px,calc(100% - 24px));max-height:calc(100% - 24px);background:#0b1725;border-radius:14px;display:flex;flex-direction:column;box-shadow:0 12px 40px #0009}
+.drawer{position:absolute;inset:12px 12px auto auto;width:min(360px,calc(100% - 24px));max-height:calc(100% - 24px);background:#0b1725;border-radius:14px;display:flex;flex-direction:column;box-shadow:0 12px 40px #0009}
 .drawer[hidden]{display:none}.drawer header{display:flex;align-items:center;justify-content:space-between;padding:6px 6px 6px 18px}.drawer h2{font-size:20px;margin:0}
 .drawer header button{font-size:28px;width:44px;height:44px;text-align:center;line-height:1}.rows{overflow:auto;padding:0 8px 12px;overscroll-behavior:contain}
 .rows>button,.calc{width:100%;box-sizing:border-box;margin:0;display:flex;justify-content:space-between;gap:14px;padding:10px;font-size:15px;border-top:1px solid #ffffff1c}.rows>button:hover{background:#ffffff12}
 .rows b{white-space:nowrap;font-variant-numeric:tabular-nums}.dead b{color:#94a3b3;font-weight:400}.rows details,.rows>p:not(.calc){padding:12px 10px;font-size:14px;color:#c9d6e3;margin:0}summary{cursor:pointer}
+.gear{stroke:#9fb2c4;stroke-width:2.5;fill:none;stroke-linecap:round}.knob{fill:#e8eff6}.dev:hover>.focus,.dev:focus-visible>.focus{fill:#ffffff14}.dev:focus-visible>.focus{stroke:#fff;stroke-width:2}
+.drawer h3{font-size:15px;font-weight:500;color:#c9d6e3;margin:12px 10px 8px}.chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 10px}.chips button{min-height:44px;padding:8px 14px;border-radius:10px;background:#1d3046;font-size:16px}.chips [aria-pressed=true]{background:#ffbe45;color:#14202c;font-weight:600}
 :host([narrow]) .drawer{position:fixed;inset:auto 8px 8px 8px;width:auto;max-height:70dvh;z-index:9}
 :host([narrow]) .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px}
 :host([narrow]) .tiles p{grid-column:1/-1;margin:0}:host([narrow]) .tiles :is(button,p){background:#16263a;border-radius:12px;padding:12px;display:grid;gap:2px}.tiles span,.tiles small{font-size:14px;color:#c9d6e3}.tiles b{font-size:22px;font-variant-numeric:tabular-nums}
-:host([narrow]) .stage{max-height:none}
-:host([narrow]) svg :is(text,.plate,.pill){display:none}
+:host([narrow]) .stage{max-height:none;aspect-ratio:1600/810}:host([narrow]) svg{height:auto;aspect-ratio:16/9;inset:auto 0 0}:host([narrow]) .tiles{line-height:1.25}
+:host([narrow]) svg :is(text:not(.big1,.big2),.plate,.pill,.gear,.knob,.bar,.ph,[data-d]){display:none}
+:host(:not([narrow])) :is(.big1,.big2){display:none}.big1{font-size:74px;font-weight:800}.big2{font-size:50px;font-weight:700}
 :host([still]) *{animation:none!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 `;
 customElements.define(TAG, EnergyOverviewCard);
