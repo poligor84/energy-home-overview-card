@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  # Нова версія картки в main сама отримує тег і реліз. HACS бере файли саме з релізу.
+  release:
+    runs-on: ubuntu-latest
+    concurrency: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish a new card version
+        run: |
+          python3 -m json.tool hacs.json > /dev/null
+          node --input-type=module --check < energy-home-overview-card.js
+          version=$(sed -n 's/.*VERSION = "\([0-9][0-9.]*\)".*/\1/p' energy-home-overview-card.js | head -n 1)
+          if [ -z "$version" ]; then echo "No card version found"; exit 1; fi
+          test "$(ls scene-*.webp | wc -l)" = 16
+          test "$(ls wall-*.webp | wc -l)" = 16
+          tag="v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag already exists"; exit 0; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Energy Home Overview Card $tag" \
+            --generate-notes energy-home-overview-card.js scene-*.webp wall-*.webp
