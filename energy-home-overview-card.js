@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.4.1 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.4.2 — загальний дашборд енергосистеми для Home Assistant.
  * Сцени — власний 3D-рендер (Blender), зроблений для цієї картки. */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.4.1";
+const TAG = "energy-home-overview-card", VERSION = "0.4.2";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -17,10 +17,10 @@ const F = {
   grid_l3_voltage: ["L3 · напруга", ["Deye Grid L3 Voltage"]],
   grid_frequency: ["Частота", ["Deye Grid Frequency"]],
   grid_connected: ["Стан мережі", ["Deye Grid"]],
-  import_today: ["Спожито з мережі сьогодні", ["Deye Today Energy Import"]],
-  export_today: ["Віддано в мережу сьогодні", ["Deye Today Energy Export"]],
-  import_total: ["Спожито з мережі всього", ["Deye Total Energy Import"]],
-  export_total: ["Віддано в мережу всього", ["Deye Total Energy Export"]],
+  import_today: ["Спожито з мережі сьогодні", ["Deye Today Energy Import"], ["sensor.spozhivannia_daily"]],
+  export_today: ["Віддано в мережу сьогодні", ["Deye Today Energy Export"], ["sensor.generatsiia_daily"]],
+  import_total: ["Спожито з мережі всього (дані Deye)", ["Deye Total Energy Import"]],
+  export_total: ["Віддано в мережу всього (дані Deye)", ["Deye Total Energy Export"]],
 
   solis_power: ["Потужність AC", ["Solis S5-GC Active Power"]],
   solis_dc_power: ["Потужність DC сумарна", ["Solis S5-GC Total DC Output Power"]],
@@ -85,6 +85,8 @@ const F = {
   deye_pv2_current: ["PV2 · струм", ["Deye PV2 Current"]],
   deye_temperature: ["Температура радіатора", ["Deye Temperature"]],
   deye_dc_temperature: ["Температура DC", ["Deye DC Temperature"]],
+  deye_import_today: ["Імпорт сьогодні", ["Deye Today Energy Import"], ["sensor.deye_today_energy_import"]],
+  deye_export_today: ["Експорт сьогодні", ["Deye Today Energy Export"], ["sensor.deye_today_energy_export"]],
   deye_today: ["Вироблено сьогодні", ["Deye Today Production"]],
   deye_total: ["Вироблено всього", ["Deye Total Production"]],
 
@@ -447,7 +449,7 @@ class EnergyOverviewCard extends HTMLElement {
     root.querySelectorAll("[data-soc]").forEach(el => { const i = +el.dataset.soc, k = i % 5; el.style.fill = m.soc != null && m.soc > k * 20 ? (m.soc < 25 ? "#ff6a50" : "#46e07a") : "#2a333b"; });
 
     const words = { gen:"генерує", idle:"очікує", sleep:"спить", lost:"немає зв’язку", unbound:"не прив’язано" };
-    const today = k => { const v = this.num(k); return v == null ? null : `${nf(v, 1)} кВт·год`; };
+    const today = k => { const v = this.num(k), u = this.st(k)?.attributes?.unit_of_measurement; return v == null ? null : `${nf(u === "Wh" ? v / 1000 : u === "MWh" ? v * 1000 : v, 1)} кВт·год`; };
     const T = {};
     for (const id of ["solis", "micro", "fox", "msb"]) {
       const s = m.status[id]; if (!s) continue;
