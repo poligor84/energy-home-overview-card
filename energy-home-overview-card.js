@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.4.0 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.4.1 — загальний дашборд енергосистеми для Home Assistant.
  * Сцени — власний 3D-рендер (Blender), зроблений для цієї картки. */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.4.0";
+const TAG = "energy-home-overview-card", VERSION = "0.4.1";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -131,7 +131,8 @@ const DEV = {
 };
 const COL = { solis:103, micro:254, fox:406, deye:562, battery:724, msb:878 };
 const BUS = 672, MX = 1084;
-const AMBER = "#ffbe45", BLUE = "#86ceff", GREEN = "#8ff0a8", RED = "#ff8273", INK = "#f3f7fb";
+// Червоний: з мережі. Зелений: генерація та віддача. Бурштиновий: розряд акумулятора й тепло.
+const AMBER = "#ffbe45", GREEN = "#7dee98", RED = "#ff6f61", INK = "#f3f7fb";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const nf = (v, d) => v.toLocaleString("uk-UA", { minimumFractionDigits:d, maximumFractionDigits:d });
@@ -160,7 +161,7 @@ class EnergyOverviewCard extends HTMLElement {
       title:"Заголовок", season:"Пора року", scene:"Час доби", invert_meter:"Лічильник: змінити знак (плюс має означати споживання)",
       invert_battery:"Акумулятор: змінити знак (плюс має означати розряд)", micro_on_gen_port:"Мікроінвертор Deye підключено до порту GEN",
       fox_on_gen_port:"Мікроінвертор Fox підключено до порту GEN", voltage_min:"Нижня межа напруги, В", voltage_max:"Верхня межа напруги, В",
-      loads:"Споживачі та інші сутності під сценою", hide:"Приховати обладнання", animation:"Анімація потоків",
+      loads:"Споживачі та інші сутності під сценою", hide:"Приховати обладнання", animation:"Анімація потоків", auto_lamps:"Вимикати світло над приладами, які не працюють",
       day_start:"«До обіду» починається о", afternoon_start:"«Після обіду» починається о", evening_start:"«Вечір» починається о", night_start:"«Ніч» починається о",
       view_menu:"Меню вигляду на картці (натискання на годинник)",
     };
@@ -174,6 +175,7 @@ class EnergyOverviewCard extends HTMLElement {
           ...["day_start", "afternoon_start", "evening_start", "night_start"].map(name => ({ name, selector:{ time:{ no_second:true } } })),
           { name:"view_menu", selector:{ boolean:{} } },
           { name:"animation", selector:{ boolean:{} } },
+          { name:"auto_lamps", selector:{ boolean:{} } },
           { name:"hide", selector:{ select:{ multiple:true, options:["solis", "micro", "fox", "msb", "heat"].map(value => ({ value, label:DEV[value][0] })) } } },
         ], "mdi:palette"),
         group("logic", "Знаки, підключення, межі", [
@@ -307,8 +309,9 @@ class EnergyOverviewCard extends HTMLElement {
     const gen = sum(pv, src.solis, src.micro, src.fox, src.msb);
     const batNet = bat == null ? null : bat - (src.msb ?? 0);
     const auto = home > 20 && meter != null ? Math.round(100 * Math.min(1, Math.max(0, 1 - Math.max(0, meter) / home))) : null;
+    const soc0 = n("battery_soc"), bv = n("battery_voltage"); // рівно 0 % за нормальної напруги означає, що SOC не рахується
     return { grid, volts, phases, meter, meterFrom, src, status, lost, pv, ups, deyeBus, bat, batNet, onBus, site, home, own, gen, auto, sunUp,
-      soc:n("battery_soc"), bv:n("battery_voltage"), hz:n("grid_frequency") };
+      soc:soc0 === 0 && !(bv < 44) ? null : soc0, bv, hz:n("grid_frequency") };
   }
 
   scene() {
@@ -340,7 +343,7 @@ class EnergyOverviewCard extends HTMLElement {
     // Приховане обладнання закриваємо тим самим місцем порожнього фону.
     const cover = id => `<filter id="f-${id}" x="-20%" width="140%" y="-20%" height="140%"><feGaussianBlur stdDeviation="7"/></filter><mask id="k-${id}" maskUnits="userSpaceOnUse" x="0" y="270" width="1056" height="382"><rect x="${COL[id] - (id === "msb" ? 92 : 70)}" y="285" width="${id === "msb" ? 162 : 140}" height="355" fill="#fff" filter="url(#f-${id})"/></mask><image href="${BASE}wall-${key}.webp${VER}" x="0" y="270" width="1056" height="382" preserveAspectRatio="none" mask="url(#k-${id})"/>`;
     const col = id => hide.has(id) ? cover(id) : dev(id, `<rect class="hit" x="${COL[id] - 74}" y="280" width="148" height="364"/>${plate(id, COL[id], 556, 146)}`);
-    const kpi = ["Генерація", "Споживання", "Мережа", "Акумулятор", "Власна енергія"].map((t, i) => `<g data-k="${i}"><text class="kn" x="${370 + i * 250}" y="34">${t}</text><text class="kv" x="${370 + i * 250}" y="73" data-kv="${i}"></text></g>`).join("");
+    const kpi = ["Генерація", "Споживання", "Мережа", "Акумулятор", "Без мережі"].map((t, i) => `<g data-k="${i}"><text class="kn" x="${370 + i * 250}" y="34">${t}</text><text class="kv" x="${370 + i * 250}" y="73" data-kv="${i}"></text></g>`).join("");
     const m0 = MX - 105, dx = COL.deye - 30;
     const meter = dev("meter", `<rect class="hit" x="${m0}" y="232" width="210" height="376"/>
       <text class="mt" x="${MX}" y="264">Загальний лічильник</text>
@@ -352,9 +355,15 @@ class EnergyOverviewCard extends HTMLElement {
       <circle class="led" cx="${m0 + 30}" cy="545" r="6"/><text class="mt sm" x="${m0 + 43}" y="550" style="text-anchor:start" data-m="led"></text>
       <text class="mt sm" x="${MX}" y="571" data-m="imp"></text><text class="mt sm" x="${MX}" y="591" data-m="exp"></text>`);
     const tri = [-7, 0, 7].map((o, i) => `<g class="wire core" data-w="home${i}"><path class="flow" d="M${m0 + 206} ${582 + o}H1262"/></g>`).join("");
+    // Сцена з вимкненими лампами проявляється лише над приладами, які нічого не роблять.
+    const ids = Object.keys(COL), edge = i => i === 0 ? -40 : i === ids.length ? 1020 : (COL[ids[i - 1]] + COL[ids[i]]) / 2;
+    const lamps = ids.map((id, i) => `<rect class="lamp" data-off="${id}" x="${edge(i)}" y="380" width="${edge(i + 1) - edge(i) + .5}" height="300"/>`).join("");
     const cells = [0, 1, 2, 3].flatMap(i => [0, 1, 2, 3, 4].map(k => `<rect data-soc="${i * 5 + k}" x="${COL.battery - 42 + k * 7.6}" y="${443 + i * 27.2}" width="5" height="8"/>`)).join("");
     return `<ha-card><div class="stage ${d ? "dark" : "light"}"><div class="far" style="background-image:url(${BASE}scene-${key}.webp${VER})"></div>
       <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Схема енергосистеми"><image href="${BASE}scene-${key}.webp${VER}" x="-200" y="0" width="2000" height="900"/>
+        <filter id="lf" x="-5%" width="110%" y="-20%" height="140%"><feGaussianBlur stdDeviation="9 0"/></filter>
+        <mask id="lm" maskUnits="userSpaceOnUse" x="0" y="396" width="980" height="260"><g filter="url(#lf)">${lamps}</g></mask>
+        <image href="${BASE}off-${key}.webp${VER}" x="0" y="396" width="980" height="260" preserveAspectRatio="none" mask="url(#lm)"/>
         ${wire("grid", "ac", `M${PX - 24} 200V412Q${PX - 24} 420 ${MX + 110} 420`)}
         <g data-broken><path d="M${PX + 46} 156q-2 26 -20 38" fill="none" stroke="#0c0e10" stroke-width="4"/><path class="spark" d="M${PX + 34} 196l-12 14l9 1l-10 17l22 -20l-10 -1l10 -12z" fill="#ffd23c"/></g>
         ${wire("meterbus", "ac", `M${MX} ${BUS}V612`)}
@@ -423,17 +432,17 @@ class EnergyOverviewCard extends HTMLElement {
       g.style.setProperty("--c", color); g.style.setProperty("--t", `${a > 6000 ? .7 : a > 2500 ? 1.1 : a > 800 ? 1.7 : a > 150 ? 2.6 : 4}s`);
     };
     const direct = m.home == null ? 0 : Math.max(0, m.home - (m.ups ?? 0));
-    const imp = m.meter > 0, gridColor = m.meter < 0 ? AMBER : BLUE, o = m.onBus, off = m.grid === "off";
+    const imp = m.meter > 0, gridColor = m.meter < 0 ? GREEN : RED, o = m.onBus, off = m.grid === "off";
     flow("grid", m.meter, gridColor); 
-    flow("solis", o.solis, AMBER); flow("micro", o.micro, AMBER); flow("fox", o.fox, AMBER);
-    flow("bus1", o.solis, AMBER); flow("bus2", o.solis + o.micro, AMBER);
-    const three = o.solis + o.micro + o.fox; flow("bus3", three, AMBER);
-    const mix = imp ? BLUE : AMBER, deyeColor = o.deye < 0 ? mix : m.pv > 20 || !(m.bat > 0) ? AMBER : GREEN;
-    flow("deye", o.deye, deyeColor); const siteColor = m.site < 0 ? mix : three > 0 ? AMBER : deyeColor; flow("bus4", m.site, siteColor); flow("meterbus", m.site, siteColor);
+    flow("solis", o.solis, GREEN); flow("micro", o.micro, GREEN); flow("fox", o.fox, GREEN);
+    flow("bus1", o.solis, GREEN); flow("bus2", o.solis + o.micro, GREEN);
+    const three = o.solis + o.micro + o.fox; flow("bus3", three, GREEN);
+    const mix = imp ? RED : GREEN, deyeColor = o.deye < 0 ? mix : m.pv > 20 || !(m.bat > 0) ? GREEN : AMBER;
+    flow("deye", o.deye, deyeColor); const siteColor = m.site < 0 ? mix : three > 0 ? GREEN : deyeColor; flow("bus4", m.site, siteColor); flow("meterbus", m.site, siteColor);
     const load = [1, 2, 3].map(i => this.num(`load_l${i}_power`)), perPhase = load.every(x => x != null);
     for (let i = 0; i < 3; i++) flow(`home${i}`, direct > 4 ? (perPhase ? Math.max(5, load[i]) : direct / 3) : 0, "#fff");
-    const upsColor = GREEN; flow("ups1", m.ups, upsColor);
-    flow("bat", m.bat == null ? 0 : -m.bat, m.bat > 0 ? GREEN : AMBER); flow("msb", m.src.msb, AMBER);
+    const upsColor = off || (m.bat > 0 && o.deye > 0) ? AMBER : mix; flow("ups1", m.ups, upsColor);
+    flow("bat", m.bat == null ? 0 : -m.bat, m.bat > 0 ? AMBER : GREEN); flow("msb", m.src.msb, GREEN);
     q("[data-broken]").style.display = off ? "" : "none"; q("[data-avr]").style.fill = off ? "#ff5a4a" : "#46e07a";
     root.querySelectorAll("[data-soc]").forEach(el => { const i = +el.dataset.soc, k = i % 5; el.style.fill = m.soc != null && m.soc > k * 20 ? (m.soc < 25 ? "#ff6a50" : "#46e07a") : "#2a333b"; });
 
@@ -442,10 +451,10 @@ class EnergyOverviewCard extends HTMLElement {
     const T = {};
     for (const id of ["solis", "micro", "fox", "msb"]) {
       const s = m.status[id]; if (!s) continue;
-      T[id] = [s === "sleep" ? "0 Вт" : pw(m.src[id]), s === "gen" || s === "idle" ? today(`${id}_today`) ? `день ${today(`${id}_today`)}` : words[s] : words[s], s === "gen" ? AMBER : s === "lost" ? RED : null];
+      T[id] = [s === "sleep" ? "0 Вт" : pw(m.src[id]), s === "gen" || s === "idle" ? today(`${id}_today`) ? `день ${today(`${id}_today`)}` : words[s] : words[s], s === "gen" ? GREEN : s === "lost" ? RED : null];
     }
-    T.deye = [pw(m.pv), off && m.ups > 4 ? `резерв ${pw(m.ups)}` : m.deyeBus == null ? "немає даних" : m.deyeBus < -4 ? `бере ${pw(-m.deyeBus)}` : m.deyeBus > 4 ? `у шину ${pw(m.deyeBus)}` : "очікує", m.pv > 5 ? AMBER : null];
-    const batWord = m.batNet == null ? "немає даних" : m.batNet > 4 ? "розряд" : m.batNet < -4 ? "заряд" : "спокій", batColor = m.batNet > 4 ? GREEN : m.batNet < -4 ? AMBER : null;
+    T.deye = [pw(m.pv), off && m.ups > 4 ? `резерв ${pw(m.ups)}` : m.deyeBus == null ? "немає даних" : m.deyeBus < -4 ? `бере ${pw(-m.deyeBus)}` : m.deyeBus > 4 ? `у шину ${pw(m.deyeBus)}` : "очікує", m.pv > 5 ? GREEN : null];
+    const batWord = m.batNet == null ? "немає даних" : m.batNet > 4 ? "розряд" : m.batNet < -4 ? "заряд" : "спокій", batColor = m.batNet > 4 ? AMBER : m.batNet < -4 ? GREEN : null;
     const batSub = [m.soc != null && `${nf(m.soc, 0)} %`, m.bv != null && `${nf(m.bv, 1)} В`].filter(Boolean).join(" · ");
     T.battery = [pw(m.batNet == null ? null : Math.abs(m.batNet)), batSub ? `${batWord} · ${m.bv != null ? `${nf(m.bv, 1)} В` : batSub}` : batWord, batColor];
     T.home = [(m.lost.length && m.own == null ? "≈ " : "") + pw(m.home), m.ups != null ? `ввід ${pw(direct)} · UPS ${pw(m.ups)}` : today("load_today") ? `за день ${today("load_today")}` : "", null];
@@ -461,6 +470,11 @@ class EnergyOverviewCard extends HTMLElement {
       lamp?.classList.toggle("on", !!on); return on ? F[k][0] : null;
     }).filter(Boolean);
     if (!hide.has("heat") && DEV.heat[1].some(k => this.ids[k])) T.heat = [deg("heat_t4"), heats.length ? `працює: ${heats.join(", ").toLowerCase()}` : `кімната ${deg("heat_t3")}`, null];
+
+    // Світло над приладом горить, лише поки через нього йде енергія.
+    const busy = { solis:m.status.solis === "gen", micro:m.status.micro === "gen", fox:m.status.fox === "gen", msb:m.status.msb === "gen",
+      deye:[m.pv, m.deyeBus, m.ups, m.bat].some(x => Math.abs(x ?? 0) > 5), battery:Math.max(Math.abs(m.bat ?? 0), m.src.msb ?? 0) > 5 };
+    for (const [id, on] of Object.entries(busy)) q(`[data-off="${id}"]`)?.classList.toggle("dark", !on && this.config.auto_lamps !== false);
 
     const lo = this.config.voltage_min ?? 207, hi = this.config.voltage_max ?? 253, peak = Math.max(500, ...m.phases.map(p => Math.abs(p ?? 0)));
     const dir = off ? "Мережі немає" : m.meter == null ? "немає даних" : m.meter > 4 ? "← З мережі" : m.meter < -4 ? "→ У мережу" : "Баланс";
@@ -478,15 +492,15 @@ class EnergyOverviewCard extends HTMLElement {
     q('[data-g="dot"]').style.fill = { on:"#58e07c", off:"#ff5a4a", unknown:"#9aa7b5" }[m.grid];
     text('[data-g="txt"]', { on:`Мережа є${m.hz != null ? ` · ${nf(m.hz, 2)} Гц` : ""}`, off:"Відключення", unknown:"Стан невідомий" }[m.grid]);
 
-    const K = [[pw(m.gen), m.gen > 5 ? AMBER : null], [T.home[0], null], [off ? "Немає" : m.meter == null ? "—" : `${m.meter > 4 ? "← " : m.meter < -4 ? "→ " : ""}${pw(Math.abs(m.meter))}`, off ? RED : Math.abs(m.meter ?? 0) > 4 ? gridColor : null],
-      [m.soc != null ? `${nf(m.soc, 0)} %` : T.battery[0], batColor], [m.auto == null ? "—" : `${m.auto} %`, m.auto >= 80 ? GREEN : null]];
+    const K = [[pw(m.gen), m.gen > 5 ? GREEN : null], [T.home[0], null], [off ? "Немає" : m.meter == null ? "—" : `${m.meter > 4 ? "← " : m.meter < -4 ? "→ " : ""}${pw(Math.abs(m.meter))}`, off ? RED : Math.abs(m.meter ?? 0) > 4 ? gridColor : null],
+      [m.soc != null ? `${nf(m.soc, 0)} %` : m.bv != null ? `${nf(m.bv, 1)} В` : T.battery[0], batColor], [m.auto == null ? "—" : `${m.auto} %`, m.auto >= 80 ? GREEN : null]];
     K.forEach(([v, c], i) => text(`[data-kv="${i}"]`, v, c));
     const now = this.now?.() ?? new Date(), timeZone = this._hass.config?.time_zone;
     text('[data-c="t"]', now.toLocaleTimeString("uk-UA", { timeZone, hour:"2-digit", minute:"2-digit" }));
     text('[data-c="d"]', this.config.title || now.toLocaleDateString("uk-UA", { timeZone, weekday:"short", day:"numeric", month:"long" }));
 
     T.meter = [K[2][0], dir.replace(/^[←→] /, ""), K[2][1]];
-    q(".tiles").innerHTML = `<p><span>Генерація</span><b style="color:${K[0][1] ?? INK}">${esc(K[0][0])}</b><small>Власна енергія ${esc(K[4][0])}</small></p>` + ["meter", "home", "heat", "battery", "deye", "solis", "micro", "fox", "msb"].filter(id => T[id]).map(id =>
+    q(".tiles").innerHTML = `<p><span>Генерація</span><b style="color:${K[0][1] ?? INK}">${esc(K[0][0])}</b><small>Без мережі ${esc(K[4][0])}</small></p>` + ["meter", "home", "heat", "battery", "deye", "solis", "micro", "fox", "msb"].filter(id => T[id]).map(id =>
       `<button data-dev="${id}"><span>${esc(DEV[id][0])}</span><b style="color:${T[id][2] ?? INK}">${esc(T[id][0])}</b><small>${esc(T[id][1])}</small></button>`).join("") + (this.config.view_menu === false ? "" : `<button data-dev="view"><span>Вигляд сцени</span><b>${SEASONS.find(([k]) => this.sceneKey.startsWith(k))[1]}</b><small>${TIMES.find(([k]) => this.sceneKey.endsWith(`-${k}`))[1].toLowerCase()}</small></button>`);
     q(".loads").innerHTML = (this.config.loads ?? []).map(x => {
       const id = x.entity ?? x, s = this._hass.states[id], u = s?.attributes?.unit_of_measurement;
@@ -543,6 +557,7 @@ text{fill:${INK};text-anchor:middle;font-variant-numeric:tabular-nums}
 .core .flow{stroke:#fff;stroke-width:3.2;stroke-dasharray:9 17}.ups .flow{stroke-width:8;stroke-linecap:round;stroke-dasharray:.1 26}
 .wire.rev .flow{animation-direction:reverse}@keyframes run{from{stroke-dashoffset:104.4}to{stroke-dashoffset:0}}
 .t{font-size:22px;font-weight:700;text-anchor:start}.heat{fill:#ffb02e;stroke:#fff4d6;stroke-width:2;opacity:0}.heat.on{opacity:1;animation:led2 1.6s ease-in-out infinite}
+.lamp{fill:#fff;opacity:0;transition:opacity 1.2s}.lamp.dark{opacity:1}
 .spark{animation:led2 .7s steps(1) infinite}@keyframes led2{50%{opacity:.2}}
 .dark .mt{fill:#eef4fa}.dark .avr{fill:#eef4fa}
 .avr{font-size:15px;font-weight:700;fill:#1c2731}

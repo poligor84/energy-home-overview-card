@@ -1,4 +1,5 @@
-import bpy, bmesh, math, random, sys, numpy as np
+import bpy, bmesh, math, os, random, sys, numpy as np
+NOLAMP=os.environ.get('NOLAMP')=='1'   # технічне приміщення з вимкненими лампами, лише його фрагмент
 from mathutils import Vector, Matrix, noise
 season,tod,bare,out,scale,spp=sys.argv[1],sys.argv[2],sys.argv[3]=='1',sys.argv[4],float(sys.argv[5]),int(sys.argv[6])
 WIN=season=='winter'; DARK=tod in('evening','night')
@@ -28,7 +29,7 @@ def mat(name,col=(.8,.8,.8),rough=.5,metal=0,emit=0,noise_=None,bump=0,bscale=20
     MATS[name]=m; return m
 def imgmat(name,f,rough=.13):
     if name in MATS: return MATS[name]
-    m=mat(name,rough=.09,coat=0); m.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value=.12; N=m.node_tree.nodes; t=N.new('ShaderNodeTexImage'); t.image=bpy.data.images.load(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)),f)); m.node_tree.links.new(t.outputs[0],N['Principled BSDF'].inputs['Base Color']); return m
+    m=mat(name,rough=.09,coat=0); m.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value=.12; N=m.node_tree.nodes; t=N.new('ShaderNodeTexImage'); t.image=bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(__file__)),f)); m.node_tree.links.new(t.outputs[0],N['Principled BSDF'].inputs['Base Color']); return m
 def brick(name,c1,c2,mortar,sc=3.2,axis='XZ'):
     if name in MATS: return MATS[name]
     m=mat(name,rough=.85); N=m.node_tree.nodes; Lk=m.node_tree.links; b=N['Principled BSDF']
@@ -381,8 +382,8 @@ for k,cc in enumerate((rub,mat('cb1',(.5,.09,.02),.5),mat('cb2',(.42,.44,.45),.5
 lampm=mat('lampm',(1,.93,.8) if DARK else (1,.98,.95),emit=9 if DARK else 4)
 COL=dict(solis=103,micro=254,fox=406,deye=562,battery=724,msb=878)
 for c in COL.values():
-    wbox(X(c,.4)-.3,X(c,.4)+.3,.36,.46,zc-.055,zc-.0,white,.01); wbox(X(c,.4)-.28,X(c,.4)+.28,.37,.45,zc-.07,zc-.05,lampm,.008)
-    light('AREA',(X(c,.4),.4,zc-.09),12 if DARK else 7,(1,.83,.6) if DARK else (1,.95,.88),.5,(0.22,0,0),.12)
+    wbox(X(c,.4)-.3,X(c,.4)+.3,.36,.46,zc-.055,zc-.0,white,.01); wbox(X(c,.4)-.28,X(c,.4)+.28,.37,.45,zc-.07,zc-.05,mat('lampoff',(.5,.5,.48),.35) if NOLAMP else lampm,.008)
+    if not NOLAMP: light('AREA',(X(c,.4),.4,zc-.09),12 if DARK else 7,(1,.83,.6) if DARK else (1,.95,.88),.5,(0.22,0,0),.12)
 if WIN: snowcap(x0-.14,x1+.14,-.1,RD+.55,zt+.05,.13,1)
 # ---------- обладнання ----------
 def module(cx,y,z,w,h,mt,tilt,yaw=0,roll=0,frame=galv,snow=True):
@@ -613,6 +614,9 @@ if tod=='night': sun(R_(-35),R_(38),.42,(.55,.68,1),.02)
 if DARK:
     px,py=(620,130) if tod=='evening' else (985,130); y=900; bm=bmesh.new(); bmesh.ops.create_uvsphere(bm,u_segments=48,v_segments=24,radius=21*K(y)); me=bpy.data.meshes.new('moon'); bm.to_mesh(me); bm.free(); me.polygons.foreach_set('use_smooth',[True]*len(me.polygons))
     m=mat('moon',(1,1,1),1,noise_=(.35,.38,.45),bscale=.075); b=m.node_tree.nodes['Principled BSDF']; m.node_tree.links.new(b.inputs['Base Color'].links[0].from_socket,b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value=1.1; o=obj('moon',me,m); o.location=(X(px,y),y,Z(py,y))
+if NOLAMP:  # прилади сплять: екрани й індикатори згасли
+    for k in('ledg','ledb','lcd','hl','cy','fxt'):
+        if k in MATS: b_=MATS[k].node_tree.nodes['Principled BSDF']; b_.inputs['Emission Strength'].default_value=0; b_.inputs['Base Color'].default_value=tuple(c*.25 for c in b_.inputs['Base Color'].default_value[:3])+(1,)
 # ---------- серпанок ----------
 hz={'day':(.5,.68,.88),'afternoon':(.84,.66,.54),'evening':(.4,.2,.25),'night':(.016,.03,.066)}[tod]; hL={'day':330,'afternoon':330,'evening':300,'night':260}[tod]
 for m in bpy.data.materials:
@@ -626,4 +630,6 @@ for m in bpy.data.materials:
 cd=bpy.data.cameras.new('c'); cam=bpy.data.objects.new('c',cd); C.objects.link(cam); cam.location=(0,-D,EYE); cam.rotation_euler=(math.pi/2,0,0); cd.sensor_width=36; cd.lens=36*D/20; cd.shift_y=-EYE/20; cd.clip_end=3000; S.camera=cam
 S.render.engine='CYCLES'; cy=S.cycles; cy.device='CPU'; cy.samples=spp; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.03; cy.use_denoising=True; cy.max_bounces=6; cy.diffuse_bounces=3; cy.glossy_bounces=3; cy.sample_clamp_indirect=4; cy.caustics_reflective=cy.caustics_refractive=False
 S.render.resolution_x,S.render.resolution_y=2000,900; S.render.resolution_percentage=int(scale*100); S.view_settings.view_transform='AgX'; S.view_settings.look='AgX - Medium High Contrast' if DARK else 'AgX - High Contrast'; S.view_settings.exposure={'day':.1,'afternoon':.15,'evening':.55,'night':1.05}[tod]
-S.render.image_settings.file_format='PNG'; S.render.filepath=out; bpy.ops.render.render(write_still=True)
+S.render.image_settings.file_format='PNG'; S.render.filepath=out; 
+if NOLAMP: S.render.use_border=S.render.use_crop_to_border=True; S.render.border_min_x,S.render.border_max_x=200/2000,(1256 if bare else 1180)/2000; S.render.border_min_y,S.render.border_max_y=(1-652/900,1-270/900) if bare else (1-656/900,1-396/900)
+bpy.ops.render.render(write_still=True)
