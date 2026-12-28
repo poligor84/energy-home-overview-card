@@ -1,12 +1,13 @@
 import bpy, bmesh, math, os, random, sys, numpy as np
 NOLAMP=os.environ.get('NOLAMP')=='1'   # технічне приміщення з вимкненими лампами, лише його фрагмент
+VAR=os.environ.get('VAR','')   # нові сцени a/b/c, див. garden.py
 from mathutils import Vector, Matrix, noise
 season,tod,bare,out,scale,spp=sys.argv[1],sys.argv[2],sys.argv[3]=='1',sys.argv[4],float(sys.argv[5]),int(sys.argv[6])
 WIN=season=='winter'; DARK=tod in('evening','night')
 random.seed(11); np.random.seed(11)
 bpy.ops.wm.read_factory_settings(use_empty=True); S=bpy.context.scene; C=S.collection
 D,EYE=14.,1.9
-SPR,AUT=season=='spring',season=='autumn'
+SPR,AUT=season=='spring',season=='autumn'; VDAY=bool(VAR) and (VAR!='e' or tod=='day')   # VDAY: світло й небо варіанта; інші частини доби мають свої
 OFF=0
 def X(px,y=0): return (px+OFF-800)/100*(D+y)/D
 def Z(py,y=0): return EYE+((450-py)/100-EYE)*(D+y)/D
@@ -99,12 +100,20 @@ blue=mat('blue',(.01,.1,.42),.4); green=mat('greenp',(.03,.35,.08),.45); lcd=mat
 ledg=mat('ledg',(.08,1,.25),emit=9); black=mat('blk',(.02,.02,.02),.35)
 # ---------- поверхня й далечінь ----------
 LK=[(-8,48,31,8.5,1),(19,29,9.5,6,2)]
+if VAR=='e': LK=[]
+elif VAR=='d': LK=[(X(1330,41),41,8.5,3.6,1),(X(420,52),52,7,2.6,2)]
 def hill(x,y):
     t=min(1,max(0,(y-58)/62)); t=t*t*(3-2*t)
     if t==0: return 0
+    if VAR in 'de' and VAR: return t*1.2
     rg=1-abs(fb(x*.017+4,y*.02,9,5)); v=.5+.5*min(1,abs(x+6)/75)   # у центрі долина
     return t*v*(3.5+9.5*max(0,rg-.25)+3.2*(.5+fb(x*.06,y*.06,3,4)))
-def g0(x,y): return GZ+.05*fb(x*.8,y*.8,4)*min(1,max(0,y+.3))+(max(0,y-9)**.9)*.028*(.5+fb(x*.03+3,y*.02,1,3))+hill(x,y)
+def g0(x,y):
+    if VAR=='e': return ground_e(x,y)+(max(0,y-14)**.9)*.028*(.5+fb(x*.03+3,y*.02,1,3))+hill(x,y)+.75*fb(x*.05+2,y*.045,14,2)*min(1,max(0,(y-16)/14))
+    return (front(x,y) if VAR and y<0 else 0)+GZ+.05*fb(x*.8,y*.8,4)*min(1,max(0,y+.3))+(max(0,y-9)**.9)*.028*(.5+fb(x*.03+3,y*.02,1,3))+hill(x,y)+(.75*fb(x*.05+2,y*.045,14,2)*min(1,max(0,(y-6)/12)) if VAR in 'de' and VAR else 0)
+front=lambda x,y:0
+if VAR:
+    _s=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'garden.py')).read(); _h,_g=_s.split('def bigtree',1); exec(_h); _g='def bigtree'+_g
 LZ=[g0(c[0],c[1]-c[3])-.02 for c in LK]
 def gz(x,y):
     z=g0(x,y)
@@ -131,7 +140,10 @@ def meadow(name,cols,rows=0,thatch=None):
 def ground():
     if WIN: m=mat('gsnow',(.84,.89,.97),.6,noise_=(.7,.78,.92),bump=.5,bscale=2.2)
     else: m=meadow('ggrass',{'spring':((.12,.23,.045),(.16,.28,.055),(.21,.26,.08)),'summer':((.115,.19,.042),(.16,.22,.055),(.22,.23,.085)),'autumn':((.2,.18,.058),(.15,.165,.05),(.28,.22,.095))}[season])
+    if VAR and not WIN: m=meadow('glawn',{'spring':((.06,.17,.014),(.085,.24,.02),(.12,.26,.03)),'autumn':((.09,.14,.018),(.12,.17,.024),(.17,.17,.035))}.get(season,((.05,.15,.012),(.075,.21,.016),(.1,.23,.024))))
     v=[];f=[];ys=[-5.9,-5.2,-4.6,-4,-3.4,-2.8,-2.2,-1.6,-1.1,-.7,-.3,0,.15,.3,.5,.8,1.2,1.7,2.4,3.3,4.5,6,8,10,12,14,16,17,18,19,20,21,22,24,26,28,29,30,32,34,36,38,40,42,43,44]+[46+2*i for i in range(45)]+[140,155,170]; nx=300
+    if VAR: ys=[-6.4+.1*i for i in range(63)]+[y for y in ys if y>-.15]
+    if VAR=='e': ys=[-6.4+.1*i for i in range(180)]+[11.6+.25*i for i in range(40)]+[y for y in ys if y>21.7]
     for y in ys:
         for i in range(nx+1):
             x=(-13+26*i/nx)*(1+y/D*1.1); v.append((x,y,gz(x,y)+(.03*fb(x*1.3,y*1.3,8,3) if y<.3 else 0)))
@@ -139,7 +151,7 @@ def ground():
         for i in range(nx): a=j*(nx+1)+i; f.append((a,a+1,a+nx+2,a+nx+1))
     mesh('g',v,f,m,True)
 ground()
-PV=(X(-14),X(971),-3.3,-.2); PATH=[(1.65,8.9,-2.55,-1.5),(5.85,7.25,-1.5,.2)]
+PV=(X(-14),X(971),-1.42 if VAR else -3.3,-.2); PATH=[(1.65,8.9,-2.0,-1.45) if VAR else (1.65,8.9,-2.55,-1.5),(5.85,7.25,-1.5,.2)]
 def paved(x,y,e=.0): return PV[0]-e<x<PV[1]+e and PV[2]-e<y<PV[3]+e or any(a-e<x<b+e and c-e<y<d+e for a,b,c,d in PATH)
 def yard():
     pv=brick('pave',(.34,.31,.28),(.24,.225,.21),(.1,.095,.085),2.7,'XY'); pv.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value=.7
@@ -147,13 +159,14 @@ def yard():
     n=int((PV[1]-PV[0])/.8)
     for i in range(n): a=PV[0]+i*(PV[1]-PV[0])/n; wbox(a+.006,a+(PV[1]-PV[0])/n-.006,PV[2]-.13,PV[2],GZ-.2,GZ+.075,cb,.018)
     for i in range(4):
-        for q in(PV[0]-.12,PV[1]): a=PV[2]+i*.775; wbox(q,q+.12,a+.006,a+.769,GZ-.2,GZ+.075,cb,.018)
+        q_=(-.2-PV[2])/4
+        for q in(PV[0]-.12,PV[1]): a=PV[2]+i*q_; wbox(q,q+.12,a+.006,a+q_-.006,GZ-.2,GZ+.075,cb,.018)
     fl=[mat('flag%d'%i,c,.8,noise_=tuple(k*.68 for k in c),bump=.5,bscale=9) for i,c in enumerate([(.4,.37,.33),(.33,.32,.31),(.43,.38,.31)])]
     for a,b,c,d in PATH:
         nx=max(1,round((b-a)/.62)); ny=max(1,round((d-c)/.54))
         for i in range(nx):
             for j in range(ny): x=a+(i+.5)*(b-a)/nx; y=c+(j+.5)*(d-c)/ny; w,h=(b-a)/nx*.46,(d-c)/ny*.45; o=wbox(-w,w,-h,h,-.1,0,random.choice(fl),.03); o.location=(x+random.uniform(-.02,.02),y,GZ+.045+random.uniform(0,.012)); o.rotation_euler=(0,0,random.uniform(-.035,.035))
-yard()
+if VAR!='e': yard()
 # --- трава: кущики тонких зігнутих травинок
 def grass_mat(name,root,mid,tip,dry):
     m=bpy.data.materials.new(name); m.use_nodes=True; N=m.node_tree.nodes; Lk=m.node_tree.links; N.clear(); o=N.new('ShaderNodeOutputMaterial')
@@ -177,21 +190,28 @@ def tuft(seed,n,rad,h,w,m,seeds=0):
             V+=[(x-px_*wd,y-py_*wd,z),(x+px_*wd,y+py_*wd,z)]; Cc+=[(t,1. if st else r1,r2,1)]*2
         F+=[(k+2*j,k+2*j+1,k+2*j+3,k+2*j+2) for j in range(SG-1)]
     me=bpy.data.meshes.new('tf'); me.from_pydata(V,[],F); ca=me.color_attributes.new('g','FLOAT_COLOR','POINT'); ca.data.foreach_set('color',np.array(Cc,dtype=np.float32).ravel()); me.polygons.foreach_set('use_smooth',[True]*len(F)); me.materials.append(m); me.update(); return me
-def lawn_ok(x,y,e=.02): return not(-8.3<x<1.9 and -.4<y<3.2 or paved(x,y,e) or 4.4<x<8.4 and .2<y<3.3)
+def lawn_ok(x,y,e=.02):
+    if VAR=='e': return lawn_e(x,y)
+    return not(VAR and (y<-1.4 and pond_d(x,y)<1.03 or any(((x-b[0])/b[2])**2+((y-b[1])/b[3])**2<1 for b in globals().get('BEDS',()))) or -8.3<x<1.9 and -.4<y<3.2 or paved(x,y,e) or 4.4<x<8.4 and .2<y<3.3)
 TG=bpy.data.collections.new('grass'); C.children.link(TG)
 def sow(ts,n,y0,y1,sc,pw=1.,ok=lawn_ok,wide=0):
+    if os.environ.get('EQ')=='1': return
     for i in range(n):
         y=y0+(y1-y0)*random.random()**pw; x=random.uniform(-10.9,10.9)*(1+max(0,y)/D if wide else 1)
         if not ok(x,y): continue
-        o=bpy.data.objects.new('g',random.choice(ts)); TG.objects.link(o); k=sc*random.uniform(.72,1.25)*(.8+.5*max(0,.5+fb(x*.9,y*.9,3,3))); o.location=(x,y,(gz(x,y) if y>.3 else GZ+.03*fb(x*1.3,y*1.3,8,3)+.05*fb(x*.8,y*.8,4)*min(1,max(0,y+.3)))-.012); o.scale=(k,k,k*random.uniform(.8,1.15)); o.rotation_euler=(random.gauss(0,.07),random.gauss(0,.07),random.random()*6.283)
+        o=bpy.data.objects.new('g',random.choice(ts)); TG.objects.link(o); k=sc*random.uniform(.72,1.25)*(.8+.5*max(0,.5+fb(x*.9,y*.9,3,3))); o.location=(x,y,(gz(x,y) if y>.3 or VAR else GZ+.03*fb(x*1.3,y*1.3,8,3)+.05*fb(x*.8,y*.8,4)*min(1,max(0,y+.3)))-.012); o.scale=(k,k,k*random.uniform(.8,1.15)); o.rotation_euler=(random.gauss(0,.07),random.gauss(0,.07),random.random()*6.283)
 GC={'spring':((.05,.105,.018),(.15,.31,.045),(.3,.48,.11),(.36,.38,.14)),'summer':((.045,.085,.018),(.135,.25,.042),(.27,.4,.1),(.38,.35,.15)),'autumn':((.07,.07,.022),(.19,.2,.05),(.34,.31,.1),(.45,.33,.14)),'winter':((.12,.085,.045),(.26,.19,.1),(.38,.29,.17),(.42,.32,.18))}[season]
+if VAR and SPR: GC=((.035,.095,.008),(.1,.3,.02),(.24,.5,.055),(.34,.44,.1))
+elif VAR and AUT: GC=((.05,.08,.012),(.13,.22,.026),(.28,.34,.06),(.42,.34,.12))
+elif VAR and not WIN: GC=((.03,.085,.007),(.085,.27,.016),(.2,.45,.045),(.3,.4,.09)) if VAR!='c' else ((.035,.08,.012),(.1,.24,.028),(.25,.42,.075),(.4,.38,.15))
 gm_=grass_mat('grassm',*GC)
 if WIN:
     TF=[tuft(s,26,.05,.24,.0032,gm_,3) for s in range(5)]; sow(TF,520,-5.6,4,1.,1.)
 else:
-    TF=[tuft(s,50,.075,.082,.0036,gm_) for s in range(12)]
-    sow(TF,62000,-5.75,2.2,1.,1.15); sow(TF,30000,1.2,9.5,1.75,1.1,lambda x,y: lawn_ok(x,y) and (abs(x)>7.6 or y>3.2),1); sow([tuft(s+40,26,.08,.15,.0034,gm_,2) for s in range(5)],260,-5.6,4,.85,1.,lambda x,y: lawn_ok(x,y,.3))
-    FT=[tuft(s+80,60,.2,.15,.008,gm_,1) for s in range(6)]; sow(FT,26000,8.5,41,1.15,1.3,lambda x,y: all(math.hypot((x-c[0])/c[2],(y-c[1])/c[3])>1.06 for c in LK),1)
+    TF=[tuft(s,170,.16,.082,.0036,gm_) if VAR else tuft(s,50,.075,.082,.0036,gm_) for s in range(12)]
+    sow(TF,33000 if VAR else 62000,-5.75,2.2,{'a':.9,'d':.62,'b':.72,'c':1.25}.get('d' if VAR=='e' else VAR,1.),1.15); sow(TF,10000 if VAR else 30000,1.2,9.5,.95 if VAR in 'de' and VAR else 1.75,1.1,lambda x,y: VAR!='e' and lawn_ok(x,y) and (abs(x)>7.6 or y>3.2),1); sow([tuft(s+40,26,.08,.15,.0034,gm_,2) for s in range(5)],{'a':160,'d':0,'b':0,'c':2600}.get('d' if VAR=='e' else VAR,260),-5.6,4,.85,1.,lambda x,y: lawn_ok(x,y,.3))
+    if VAR=='e': sow(TF,34000,2.2,13,.8,1.1,lawn_ok,1)
+    FT=[tuft(s+80,60,.2,.15,.008,gm_,1) for s in range(6)]; sow(FT,16000 if VAR else 26000,8.5,41,.55 if VAR in 'de' and VAR else 1.15,1.3,lambda x,y: (VAR!='e' or lawn_e(x,y)) and all(math.hypot((x-c[0])/c[2],(y-c[1])/c[3])>1.06 for c in LK),1)
 if not WIN:
     cy=mat('flc',(.75,.42,.02),.7); PCOL={'spring':[(.9,.88,.84),(.88,.6,.02),(.5,.42,.75)],'summer':[(.9,.89,.86),(.85,.55,.02),(.32,.2,.6)],'autumn':[(.8,.76,.7),(.75,.45,.03),(.45,.3,.5)]}[season]
     def flower(pc,np_,rp_):
@@ -205,13 +225,13 @@ if not WIN:
         k=len(V); V+=[(-.0014,0,-.1),(.0014,0,-.1),(.0014,0,0),(-.0014,0,0)]; F.append((k,k+1,k+2,k+3)); mi.append(2)
         me=bpy.data.meshes.new('fw'); me.from_pydata(V,[],F); me.materials.append(pc); me.materials.append(cy); me.materials.append(mat('stem',(.06,.12,.02),.7)); me.polygons.foreach_set('material_index',mi); me.update(); return me
     FW=[flower(mat('fp%d'%i,c,.6),n_,r_) for i,(c,n_,r_) in enumerate(zip(PCOL,(13,16,6),(.021,.018,.015)))]
-    for cl in range(46 if SPR else 26):
+    for cl in range({'a':10,'d':0,'b':0,'c':70}.get('d' if VAR=='e' else VAR,46 if SPR else 26)):
         cx,cy_=random.uniform(-10,10),random.uniform(-5.4,2.6); kf=random.choice(FW)
         for i in range(random.randint(2,9)):
             x,y=cx+random.gauss(0,.28),cy_+random.gauss(0,.2)
             if not lawn_ok(x,y,.06): continue
-            o=bpy.data.objects.new('f',kf); C.objects.link(o); o.location=(x,y,GZ+random.uniform(.085,.12)); o.rotation_euler=(random.gauss(.35,.25),random.gauss(0,.25),random.random()*6); k=random.uniform(.8,1.2); o.scale=(k,k,k)
-if WIN:  # замети вздовж розчищеного двору
+            o=bpy.data.objects.new('f',kf); C.objects.link(o); o.location=(x,y,(gz(x,y) if VAR else GZ)+random.uniform(.085,.12)); o.rotation_euler=(random.gauss(.35,.25),random.gauss(0,.25),random.random()*6); k=random.uniform(.8,1.2); o.scale=(k,k,k)
+if WIN and VAR!='e':  # замети вздовж розчищеного двору
     snowcap(PV[0]-.5,PV[1]+.4,PV[2]-.75,PV[2]+.12,GZ,.24,3); snowcap(7.6,10.4,-1.6,-.6,GZ,.22,9); snowcap(2.6,10.4,-3.2,-2.5,GZ,.22,5); snowcap(-10.4,PV[0]+.05,-3.4,.6,GZ,.2,6)
 bark=mat('bark',(.16,.11,.075),.95,noise_=(.06,.04,.03),bump=1,bscale=12)
 def tree(h,spread,levels,leaf,seed,colm):
@@ -273,20 +293,20 @@ def lake(cx,cy,rx,ry,seed):
         a=random.random()*6.283; q=1+int(a/6.283*n)%n; k=random.uniform(.97,1.07); x=cx+(v[q][0]-cx)*k+random.gauss(0,.12); y=cy+(v[q][1]-cy)*k; h=random.uniform(.12,.38); w=.014; j=len(V); lx=random.gauss(0,.07); V+=[(x-w,y,z-.1),(x+w,y,z-.1),(x+lx,y,z+h)]; F.append((j,j+1,j+2))
     mesh('rd',V,F,reed)
 [lake(*c) for c in LK]
-for px,y,s,k in[(1650,4.4,1.0,1),(1775,5.2,1.25,3),(-75,5,1.15,1),(-165,3.6,1.0,3)]: X_=X(px,y); put(TR[k],X_,y,s,gz(X_,y)-GZ)
-def conifer(h,seed):
+for px,y,s,k in[(1650,4.4,1.0,1),(1775,5.2,1.25,3),(-75,5,1.15,1),(-165,3.6,1.0,3)]: X_=X(px,y); VAR or put(TR[k],X_,y,s,gz(X_,y)-GZ)
+def conifer(h,seed,W=30,fine=1):
     """Смерека: яруси гілок, що звисають, кожна з дрібних лапок."""
     rd=random.Random(seed); V=[];F=[];mi=[]
     for i in range(7): a=i/7*6.283; V.append((h*.017*math.cos(a),h*.017*math.sin(a),-h*.05))
-    V.append((0,0,h*.97)); F+=[(i,(i+1)%7,7) for i in range(7)]; mi+=[0]*7; W=30
+    V.append((0,0,h*.97)); F+=[(i,(i+1)%7,7) for i in range(7)]; mi+=[0]*7
     for w in range(W):
         t=w/(W-1); z=h*(.1+.88*t); R=h*.2*(1-t)**.85*rd.uniform(.85,1.12)+h*.008; nb=max(5,int(12*(1-t)+4))
         for b in range(nb):
-            a=b/nb*6.283+rd.uniform(-.25,.25)+w*.7; L_=R*rd.uniform(.75,1.15); c_,s_=math.cos(a),math.sin(a); n=max(3,int(11*(1-t)+3))
+            a=b/nb*6.283+rd.uniform(-.25,.25)+w*.7; L_=R*rd.uniform(.75,1.15); c_,s_=math.cos(a),math.sin(a); n=max(3,int((11*(1-t)+3)*(1.5 if fine>1 else 1)))
             for j in range(n):
                 u=(j+.6)/n; cx,cz=L_*u,z-L_*(.28*u+.3*u*u)
                 for sd in(-1,1):
-                    l=L_*.34*(1.08-u*.75)*rd.uniform(.8,1.2); ox=cx+l*.62; oy=sd*l*.75; k=len(V); d=h*.011
+                    l=L_*.34*(1.08-u*.75)*rd.uniform(.8,1.2); ox=cx+l*.62; oy=sd*l*.75; k=len(V); d=h*.011/fine**.8
                     V+=[(cx*c_,cx*s_,cz+d),((cx+d*1.7)*c_,(cx+d*1.7)*s_,cz-d),(ox*c_-oy*s_,ox*s_+oy*c_,cz-l*.4+rd.uniform(-d,d))]; F.append((k,k+1,k+2)); mi.append(rd.choice([1,1,2,3] if not WIN else ([4,4,1,2] if j%2 else [1,1,2,3])))
     me=bpy.data.meshes.new('cn'); me.from_pydata(V,[],F); [me.materials.append(m) for m in(bark,mat('cf0',(.014,.045,.02),.75),mat('cf1',(.024,.07,.028),.75),mat('cf2',(.042,.1,.038),.75))+((snowm,) if WIN else ())]; me.polygons.foreach_set('material_index',mi); me.update(); return me
 def btree(h,seed,cols):
@@ -317,15 +337,16 @@ if not WIN:
 else: BT=TR
 CF=[conifer(3.3,s) for s in range(4)]
 nf=0
-for i in range(26000):   # густий мішаний ліс на схилах; галявини й узлісся за шумом
+for i in range(0 if VAR in 'de' and VAR else 9000 if VAR else 26000):   # густий мішаний ліс на схилах; галявини й узлісся за шумом
     y=57.5+(152-57.5)*random.random()**1.25; x=random.uniform(-1,1)*(D+y)*.76
     if fb(x*.05,y*.05,21,3)>.33+.2*(y<66): continue
     k=fb(x*.035+7,y*.04,5,3); cf=random.random()<(.95 if WIN else .38+.9*k+.004*(y-60)); nf+=1
     if not cf and WIN and random.random()<.55: cf=True
     sc=random.uniform(.72,1.25)*(.8 if WIN and not cf else 1); o=bpy.data.objects.new('w',random.choice(CF if cf else BT[:2]+BT[3:5]+([BT[2]] if SPR and random.random()<.25 else [BT[-1]] if not SPR else []))); C.objects.link(o); o.location=(x,y,gz(x,y)-.08); o.scale=(sc,sc,sc*random.uniform(.88,1.2)); o.rotation_euler=(0,0,random.random()*6.28)
 print('forest',nf)
-for px,y,sc,q in((1010,33,1.0,0),(1235,24,1.05,1),(55,31,1.15,1),(-40,22,1.1,0),(1590,22,1.0,4),(1690,15,1.05,3),(1500,39,1.0,1),(560,38,.8,3)): x=X(px,y); put(BT[q%len(BT)],x,y,sc,gz(x,y)-GZ)
-for px,y,sc in((1725,17,1.15),(1640,25,1.1),(-130,13,1.05),(-20,27,1.2),(100,36,1.0),(1180,37,.95),(1420,40,1.05)): x=X(px,y); put(CF[1],x,y,sc,gz(x,y)-GZ)
+for px,y,sc,q in((1010,33,1.0,0),(1235,24,1.05,1),(55,31,1.15,1),(-40,22,1.1,0),(1590,22,1.0,4),(1690,15,1.05,3),(1500,39,1.0,1),(560,38,.8,3)): x=X(px,y); VAR or put(BT[q%len(BT)],x,y,sc,gz(x,y)-GZ)
+for px,y,sc in((1725,17,1.15),(1640,25,1.1),(-130,13,1.05),(-20,27,1.2),(100,36,1.0),(1180,37,.95),(1420,40,1.05)): x=X(px,y); VAR or put(CF[1],x,y,sc,gz(x,y)-GZ)
+if VAR: exec(_g)
 def bush(rad,seed,cols,fl=None):
     rd=random.Random(seed); V=[];F=[];mi=[]
     for i in range(3800):
@@ -334,21 +355,26 @@ def bush(rad,seed,cols,fl=None):
 gb=[mat('bu%d'%i,c,.6) for i,c in enumerate([(.03,.1,.025),(.05,.15,.03),(.08,.2,.045)])]
 if WIN: BU=[bush(.42,s,gb[:2]+[snowm,snowm]) for s in(1,2)]
 else: BU=[bush(.42,1,gb,mat('bf0',{'spring':(.9,.75,.1),'summer':(.8,.1,.25),'autumn':(.75,.12,.02)}[season],.5)),bush(.42,2,lm if AUT else gb,mat('bf1',{'spring':(.85,.5,.7),'summer':(.75,.72,.9),'autumn':(.8,.4,.03)}[season],.5))]
-for x,y,s,k in((8.25,-.35,.95,1),(9.0,-.5,1.1,0),(-9.0,-.6,1.15,0),(-9.7,-1.3,.95,1),(-9.2,-3.9,1.1,1),(-8.2,-4.3,.8,0),(8.9,-3.7,1.2,1),(9.8,-3.2,.9,0)): o=bpy.data.objects.new('b',BU[k]); C.objects.link(o); o.location=(x,y,GZ-.03); o.scale=(s,s,s); o.rotation_euler=(0,0,x*3)
+for x,y,s,k in() if VAR else ((8.25,-.35,.95,1),(9.0,-.5,1.1,0),(-9.0,-.6,1.15,0),(-9.7,-1.3,.95,1),(-9.2,-3.9,1.1,1),(-8.2,-4.3,.8,0),(8.9,-3.7,1.2,1),(9.8,-3.2,.9,0)): o=bpy.data.objects.new('b',BU[k]); C.objects.link(o); o.location=(x,y,GZ-.03); o.scale=(s,s,s); o.rotation_euler=(0,0,x*3)
 gm=mat('gardl',(1,.72,.4),emit=16) if DARK else mat('gardl',(.8,.8,.76),.3)
-for x,y in((2.95,-2.75),(5.2,-2.75),(7.9,-2.75),(-8.45,-3.6),(-5.0,-3.6),(-1.6,-3.6),(1.6,-3.6)):
+for x,y in LAMPS_E if VAR=='e' else ((2.0,-1.35),(5.2,-1.35),(7.9,-1.35),(-8.45,-1.6),(-5.0,-1.6),(-1.6,-1.6)) if VAR else ((2.95,-2.75),(5.2,-2.75),(7.9,-2.75),(-8.45,-3.6),(-5.0,-3.6),(-1.6,-3.6),(1.6,-3.6)):
+    GZ_=GZ; GZ=gz(x,y) if VAR=='e' else GZ
     tube([(x,y,GZ-.05),(x,y,GZ+.42)],.022,black,False); wbox(x-.05,x+.05,y-.05,y+.05,GZ+.42,GZ+.54,gm,.01); wbox(x-.075,x+.075,y-.075,y+.075,GZ+.54,GZ+.57,black,.008)
     if DARK: light('POINT',(x,y-.1,GZ+.5),5,(1,.68,.36),.06)
+    GZ=GZ_
 if AUT:
     V=[];F=[]
-    for i in range(2600): x,y=random.uniform(-10.3,10.3),random.uniform(-5.4,-.3); a=random.random()*6.28; z=random.uniform(.03,.055); k=len(V); h=GZ+(.05 if paved(x,y) else .1)+random.uniform(0,.03); c,q=math.cos(a)*z,math.sin(a)*z; V+=[(x-c,y-q,h),(x+q*.6,y-c*.6,h+random.uniform(0,.03)),(x+c,y+q,h),(x-q*.6,y+c*.6,h)]; F.append((k,k+1,k+2,k+3))
+    for i in range(2600):
+        x,y=random.uniform(-10.3,10.3),random.uniform(-5.4,9 if VAR=='e' else -.3); a=random.random()*6.28; z=random.uniform(.03,.055); k=len(V); h=(gz(x,y)+.075 if VAR=='e' else GZ+(.05 if paved(x,y) else .1))+random.uniform(0,.03); c,q=math.cos(a)*z,math.sin(a)*z
+        if VAR=='e' and not lawn_e(x,y): continue
+        V+=[(x-c,y-q,h),(x+q*.6,y-c*.6,h+random.uniform(0,.03)),(x+c,y+q,h),(x-q*.6,y+c*.6,h)]; F.append((k,k+1,k+2,k+3))
     o=mesh('lvs',V,F); [o.data.materials.append(m) for m in lm]; o.data.polygons.foreach_set('material_index',[random.randrange(3) for _ in F])
 # вітряки на гребенях
 tw=mat('turb',(.78,.8,.82),.45); rl=mat('rl',(1,.03,.02),emit=30)
 def cone(p,q,r0,r1,m_,seg=16):
     d=Vector(q)-Vector(p); bm=bmesh.new(); bmesh.ops.create_cone(bm,cap_ends=True,segments=seg,radius1=r0,radius2=r1,depth=d.length); me=bpy.data.meshes.new('cn2'); bm.to_mesh(me); bm.free(); me.polygons.foreach_set('use_smooth',[len(f.vertices)==4 for f in me.polygons]); o=obj('cn2',me,m_); o.location=(Vector(p)+Vector(q))/2; o.rotation_euler=d.to_track_quat('Z','Y').to_euler(); return o
 rw=random.Random(5)
-for px,py,y in((112,150,146),(322,140,138),(508,158,152),(905,166,156),(1602,152,144),(1742,140,136)):
+for px,py,y in (((520,184,166),(622,172,156),(700,192,176),(1190,206,166),(1500,172,150)) if VAR=='e' else ((905,176,156),(1000,190,176),(1285,186,166),(1560,172,150))) if VAR in 'de' and VAR else ((112,150,146),(322,140,138),(508,158,152),(905,166,156),(1602,152,144),(1742,140,136)):
     x=X(px,y); zh=Z(py,y); base=gz(x,y)-1; cone((x,y,base),(x,y,zh),.3,.15,tw); wbox(x-.2,x+.2,y-.75,y+.55,zh-.17,zh+.23,tw,.06); cone((x,y-.7,zh),(x,y-1.15,zh),.24,.05,tw); a0=rw.random()*2.09
     for k in range(3):
         a=a0+k*2.094; c,s_=math.cos(a),math.sin(a); V=[];F=[];n=9; R=4.7
@@ -359,7 +385,7 @@ for px,py,y in((112,150,146),(322,140,138),(508,158,152),(905,166,156),(1602,152
     if DARK: wbox(x-.09,x+.09,y-.2,y,zh+.24,zh+.42,rl,0)
 # далекі хребти
 fc={'winter':(.62,.68,.76),'autumn':(.16,.12,.05),'spring':(.07,.13,.05)}.get(season,(.045,.09,.04))
-for y0,h0,hh,sd,sc in((215,9,15,2,.011),(330,14,27,6,.0075)):
+for y0,h0,hh,sd,sc in () if VAR in 'de' and VAR else ((215,9,15,2,.011),(330,14,27,6,.0075)):
     nx,ny=260,26; v=[];f=[]
     for j in range(ny+1):
         for i in range(nx+1):
@@ -368,6 +394,10 @@ for y0,h0,hh,sd,sc in((215,9,15,2,.011),(330,14,27,6,.0075)):
     for j in range(ny):
         for i in range(nx): q=j*(nx+1)+i; f.append((q,q+1,q+nx+2,q+nx+1))
     mesh('rg',v,f,mat('ridge%d'%y0,fc,.95,noise_=tuple(c*.45 for c in fc),bump=1,bscale=.55),True)
+_before=set(bpy.data.objects); GR={}; _seen=set(_before)
+def grp(n):
+    global _seen
+    now=set(bpy.data.objects); GR.setdefault(n,[]).extend(o for o in now-_seen if o.parent is None); _seen=now
 # ---------- технічне приміщення ----------
 RD=1.1; x0,x1=X(0),X(975); xi0,xi1=X(16),X(959); zt=Z(ROOF:=400); zc=Z(418); zf=Z(648)
 bw=brick('wallb',(.62,.6,.56),(.52,.5,.47),(.4,.39,.37),3.1); bwy=brick('wallby',(.62,.6,.56),(.52,.5,.47),(.4,.39,.37),3.1,'YZ'); bcut=brick('cut',(.42,.13,.065),(.33,.095,.05),(.45,.42,.38),4.4)
@@ -379,11 +409,11 @@ tl=mat('tile',(.3,.31,.32),.22,noise_=(.22,.225,.23),bscale=5); wbox(xi0,xi1,-.0
 for k in(.72,.95): wbox(xi0,xi1,k,k+.025,zc-.17,zc-.12,galv,.004)
 for i in range(60): xx=xi0+.1+i*(xi1-xi0-.2)/59; wbox(xx-.012,xx+.012,.72,.97,zc-.165,zc-.15,galv,0)
 for k,cc in enumerate((rub,mat('cb1',(.5,.09,.02),.5),mat('cb2',(.42,.44,.45),.5),rub)): tube([(xi0+.05+i*(xi1-xi0-.1)/14,.76+k*.05+.01*math.sin(i*2+k),zc-.13+.008*math.sin(i*3+k*2)) for i in range(15)],.017,cc)
-lampm=mat('lampm',(1,.93,.8) if DARK else (1,.98,.95),emit=9 if DARK else 4)
+LMP=[]; LFX=[]; lampm=mat('lampm',(1,.93,.8) if DARK else (1,.98,.95),emit=9 if DARK else 4)
 COL=dict(solis=103,micro=254,fox=406,deye=562,battery=724,msb=878)
 for c in COL.values():
-    wbox(X(c,.4)-.3,X(c,.4)+.3,.36,.46,zc-.055,zc-.0,white,.01); wbox(X(c,.4)-.28,X(c,.4)+.28,.37,.45,zc-.07,zc-.05,mat('lampoff',(.5,.5,.48),.35) if NOLAMP else lampm,.008)
-    if not NOLAMP: light('AREA',(X(c,.4),.4,zc-.09),12 if DARK else 7,(1,.83,.6) if DARK else (1,.95,.88),.5,(0.22,0,0),.12)
+    wbox(X(c,.4)-.3,X(c,.4)+.3,.36,.46,zc-.055,zc-.0,white,.01); LFX.append(None); LFX[-1]=wbox(X(c,.4)-.28,X(c,.4)+.28,.37,.45,zc-.07,zc-.05,mat('lampoff',(.5,.5,.48),.35) if NOLAMP else lampm,.008)
+    if not NOLAMP: LMP.append(light('AREA',(X(c,.4),.4,zc-.09),12 if DARK else 7,(1,.83,.6) if DARK else (1,.95,.88),.5,(0.22,0,0),.12))
 if WIN: snowcap(x0-.14,x1+.14,-.1,RD+.55,zt+.05,.13,1)
 # ---------- обладнання ----------
 def module(cx,y,z,w,h,mt,tilt,yaw=0,roll=0,frame=galv,snow=True):
@@ -402,6 +432,7 @@ def module(cx,y,z,w,h,mt,tilt,yaw=0,roll=0,frame=galv,snow=True):
         s=mesh('sn',v,f,snowm,True); s.matrix_world=M
     return M
 def equipment():
+    grp('shed')
     global OFF
     rz=zt+.06; tl=math.radians(66)
     def strut(p,q,rad,m_): tube([tuple(p),tuple(q)],rad,m_,False)
@@ -479,13 +510,14 @@ def equipment():
     for a,b in((617,666),(782,841)):
         for z,m_ in((497,red),(504,rub)): tube([(X(a-6,F),F+.1,Z(z,F)),(X((a+b)/2,F),F+.04,Z(z+2,F)),(X(b+6,F),F+.1,Z(z,F))],.026,m_)
     # ---- кабелі ----
-    B=672; gj=mat('gj',(.36,.38,.4),.5); om=mat('or2',(.75,.17,.015),.45); y_=-.3
+    grp('dev'); B=672; gj=mat('gj',(.36,.38,.4),.5); om=mat('or2',(.75,.17,.015),.45); y_=-.3
     def riser(p,q0,q1,rad,m_): tube([(X(p,y_),y_,Z(q0,y_)),(X(p,y_),y_,Z(q1,y_))],rad,m_,False)
     [riser(p,643,B,.058,gj) for p in(103,254,406,532)]
     # мідна шина на ізоляторах уздовж цоколя, далі вгору в лічильник
-    wbox(X(95,y_),X(1090,y_),y_-.03,y_+.03,Z(B+8,y_),Z(B-8,y_),copper,.01); wbox(X(1077,y_),X(1091,y_),y_-.03,y_+.03,Z(B+8,y_),Z(604,y_),copper,.01)
+    wbox(X(95,y_),X(984 if VAR=='e' else 1090,y_),y_-.03,y_+.03,Z(B+8,y_),Z(B-8,y_),copper,.01); VAR=='e' or wbox(X(1077,y_),X(1091,y_),y_-.03,y_+.03,Z(B+8,y_),Z(604,y_),copper,.01)
     for i in range(13): p=140+i*77; p<972 and box(p-7,B-12,14,24,y_+.02,.12,mat('ins',(.4,.07,.03),.4),.01)
-    for p in(103,254,406,532,1084): cyl(p,B,9,y_-.1,.08,copper,32); cyl(p,B,5,y_-.13,.05,steel,6)
+    for p in(103,254,406,532,970 if VAR=='e' else 1084): cyl(p,B,9,y_-.1,.08,copper,32); cyl(p,B,5,y_-.13,.05,steel,6)
+    grp('shed')
     # резервна лінія: гофра по двору
     yu=-1.05; zu=GZ+.115; pts=[(X(592,y_),y_,Z(643,y_)),(X(592,y_),y_,GZ+.3),(X(592,-.55),-.55,zu+.03),(X(610,yu),yu,zu)]
     n=26
@@ -502,11 +534,13 @@ def equipment():
     yt=-.02; wbox(X(1262,yt),X(1346,yt),yt-.09,yt+.1,Z(594,yt)-.012,Z(594,yt),galv,.003); [wbox(X(1262,yt),X(1346,yt),q_,q_+.012,Z(594,yt),Z(586,yt),galv,.002) for q_ in(yt+.09,)]
     for i,c in enumerate(((.42,.14,.04),(.012,.012,.014),(.4,.42,.44))): z=(i-1)*7+582; tube([(X(1262,yt),yt,Z(z,yt)),(X(1309,yt),yt,Z(z+1.5,yt)),(X(1348,yt),yt,Z(z,yt))],.032,mat('ph%d'%i,c,.38,coat=.3))
     OFF=-81
+    grp('shed0' if VAR!='e' else 'drop')
     # ---- лічильник ----
     cab=mat('cab',(.6,.63,.65),.42,.25,bump=.06,bscale=60); m0=1060
     box(m0,238,210,370,.0,.55,cab,.05); box(m0-6,230,222,12,-.05,.66,cab,.03); [box(p,600,12,98,.2,.12,galv,.01) for p in(1100,1218)]
     box(m0+10,274,190,244,-.012,.05,black,.02); box(m0+6,524,198,78,-.012,.04,mat('cab2',(.5,.53,.55),.45,.25),.015); [cyl(m0+a,b,4,-.03,.03,steel,6) for a in(14,196) for b in(531,595)]; cyl(m0+203,430,4,-.05,.05,steel,20)
     [box(m0+22+i*2,0,0,0,0,0,cab) for i in()]
+    grp('meter')
     # ---- опора ----
     y=.55; P=[]; zb,zt_=GZ-.1,Z(122,y); bm=bmesh.new(); bmesh.ops.create_cube(bm,size=1)
     for v in bm.verts: t=v.co.z>0; v.co=Vector((X(1306,y)+v.co.x*(.17 if t else .3),y+.15+v.co.y*(.17 if t else .28),zt_ if t else zb))
@@ -519,9 +553,10 @@ def equipment():
         for r,dy in((6,0),(4,-5),(6,-9),(3.5,-14)):
             bm=bmesh.new(); bmesh.ops.create_uvsphere(bm,u_segments=20,v_segments=10,radius=r*K(y)); me=bpy.data.meshes.new('i'); bm.to_mesh(me); bm.free(); me.polygons.foreach_set('use_smooth',[True]*len(me.polygons)); o=obj('i',me,insu); o.location=(X(px,y),y-.02,Z(150+dy,y)); o.scale=(1,1,.6)
         a=Vector((X(px,y),y-.02,Z(136,y))); b=Vector((a.x+26,y+16+i*.5,a.z+2.2)); tube([tuple(a.lerp(b,t)+Vector((0,0,-2.6*4*t*(1-t)*.5))) for t in np.linspace(0,1,24)],.012,rub)
-    tube([(X(1264,y),y-.02,Z(140,y)),(X(1282,.4),.4,Z(172,.4)),(X(1282,.35),.35,Z(200,.35)),(X(1282,.35),.35,Z(400,.35)),(X(1276,.3),.3,Z(418,.3)),(X(1262,.3),.3,Z(420,.3))],.045,rub)
+    tube([(X(1264,y),y-.02,Z(140,y)),(X(1282,.4),.4,Z(172,.4)),(X(1282,.35),.35,Z(200,.35)),*([(X(1282,.35),.35,GZ)] if VAR=='e' else [(X(1282,.35),.35,Z(400,.35)),(X(1276,.3),.3,Z(418,.3)),(X(1262,.3),.3,Z(420,.3))])],.045,rub)
     [box(1276,p,14,5,.28,.3,galv,.004) for p in(230,300,370)]; box(1295,345,22,26,y-.03,.02,mat('ylw',(.95,.62,.02),.4),.004)
     bolt=mesh('bolt',[(X(1306+a,y),y-.036,Z(358+b,y)) for a,b in((2,-10),(-5,2),(0,2),(-3,10),(6,-3),(1,-3))],[(0,1,2,5),(5,2,3,4)],black)
+    grp('pole')
     OFF=0
     # ---- хата ----
     hy,hd=.3,2.7; pl=mat('plas',(.78,.72,.6),.92,noise_=(.7,.64,.53),bump=.3,bscale=28); hx0,hx1=X(1257,hy),X(1597,hy); hz=Z(500,hy); hp=Z(384,hy); xc=(hx0+hx1)/2
@@ -579,11 +614,16 @@ def equipment():
     cyl(1291,528,5,hy-.12,.1,black,20)
     if DARK: light('POINT',(X(1291,hy),hy-.25,Z(534,hy)),4,(1,.7,.38),.04)
     OFF=-81; box(1342,556,56,62,-.04,.3,cab,.03); box(1346,560,48,54,-.052,.03,mat('cab2'),.012)
-    if WIN: snowcap(X(1056,0),X(1274,0),-.05,.6,Z(230,0),.09,6); snowcap(X(1340,0),X(1400,0),-.05,.3,Z(557,0),.07,7); snowcap(X(1254,y),X(1358,y),y-.07,y+.05,Z(153,y),.05,9)
+    grp('house')
+    if WIN: snowcap(X(1056,0),X(1274,0),-.05,.6,Z(230,0),.09,6); grp('meter'); snowcap(X(1340,0),X(1400,0),-.05,.3,Z(557,0),.07,7); grp('house'); snowcap(X(1254,y),X(1358,y),y-.07,y+.05,Z(153,y),.05,9); grp('pole')
     OFF=0
 if not bare: equipment()
+grp('house')
+if VAR=='e': place_e()
+if VAR:   # у воді відбиваються дерева й небо, а не стіна
+    for o in set(bpy.data.objects)-_before: o.visible_glossy=False
 # паркан
-if 1:
+if not VAR:
     wd=mat('fen',(.3,.2,.12),.85,noise_=(.16,.1,.06),bump=.5,bscale=10); fy=3.4
     for i in range(60):
         xx=X(1040,fy)+i*.2
@@ -596,40 +636,92 @@ W=bpy.data.worlds.new('w'); S.world=W; W.use_nodes=True; N=W.node_tree.nodes; Lk
 o=N.new('ShaderNodeOutputWorld'); bg=N.new('ShaderNodeBackground'); Lk.new(bg.outputs[0],o.inputs[0]); tc=N.new('ShaderNodeTexCoord'); sp=N.new('ShaderNodeSeparateXYZ'); Lk.new(tc.outputs['Generated'],sp.inputs[0])
 mr=N.new('ShaderNodeMapRange'); mr.inputs['From Min'].default_value=-.01; mr.inputs['From Max'].default_value=.26; Lk.new(sp.outputs['Z'],mr.inputs['Value']); r=N.new('ShaderNodeValToRGB'); Lk.new(mr.outputs[0],r.inputs[0])
 sky={'day':[(.62,.78,.93),(.3,.53,.86),(.1,.27,.68)],'afternoon':[(1.15,.5,.16),(.85,.55,.4),(.16,.3,.62)],'evening':[(.75,.27,.16),(.26,.16,.32),(.035,.045,.16)],'night':[(.018,.035,.085),(.008,.017,.05),(.003,.006,.022)]}[tod]
-e=r.color_ramp.elements; e[0].color=(*sky[0],1); e[1].color=(*sky[2],1); q=e.new(.38); q.color=(*sky[1],1)
+if VDAY: sky={'d':[(1.55,1.12,.66),(1.05,.96,.8),(.2,.38,.72)],'a':[(1.7,1.15,.62),(1.0,.9,.74),(.3,.5,.8)],'b':[(.8,.88,.95),(.42,.62,.9),(.14,.33,.74)],'c':[(1.05,1.02,.9),(.6,.76,.86),(.22,.42,.62)]}['d' if VAR=='e' else VAR]
+e=r.color_ramp.elements; e[0].color=(*sky[0],1); e[1].color=(*sky[2],1); q=e.new(.17 if VDAY and VAR in 'de' else .3 if VAR=='e' else .38); q.color=(*sky[1],1)
+if VDAY and VAR in 'de': r.color_ramp.elements.new(.46).color=(.4,.56,.8,1)
 mp=N.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value=(3.6,1,14); mp.inputs['Location'].default_value=(2.3,0,{'winter':.6,'spring':5.1,'summer':3.4,'autumn':7.7}[season]); Lk.new(tc.outputs['Generated'],mp.inputs[0]); cn=N.new('ShaderNodeTexNoise'); cn.inputs['Scale'].default_value=1.15; cn.inputs['Detail'].default_value=12; cn.inputs['Roughness'].default_value=.56; cn.inputs['Distortion'].default_value=.25; Lk.new(mp.outputs[0],cn.inputs['Vector'])
-cr=N.new('ShaderNodeValToRGB'); cr.color_ramp.elements[0].position=.5; cr.color_ramp.elements[1].position=.74; cr.color_ramp.elements[1].color=(.9,.9,.9,1); Lk.new(cn.outputs['Fac'],cr.inputs[0]); mx=N.new('ShaderNodeMix'); mx.data_type='RGBA'; Lk.new(cr.outputs[0],mx.inputs[0]); Lk.new(r.outputs[0],mx.inputs[6])
+cr=N.new('ShaderNodeValToRGB'); cr.color_ramp.elements[0].position=.5; cr.color_ramp.elements[1].position=.74
+if VAR: cr.color_ramp.elements[0].position,cr.color_ramp.elements[1].position={'d':(.6,.86),'a':(.56,.8),'b':(.4,.62),'c':(.42,.6)}['d' if VAR=='e' else VAR]; mp.inputs['Scale'].default_value={'d':(3.4,1,22),'a':(3.2,1,15),'b':(3,1,8),'c':(6.5,1,17)}['d' if VAR=='e' else VAR]
+cr.color_ramp.elements[1].color=(.9,.9,.9,1); Lk.new(cn.outputs['Fac'],cr.inputs[0]); mx=N.new('ShaderNodeMix'); mx.data_type='RGBA'; Lk.new(cr.outputs[0],mx.inputs[0]); Lk.new(r.outputs[0],mx.inputs[6])
 mx.inputs[7].default_value=(*{'day':(1.15,1.17,1.2),'afternoon':(1.25,.86,.58),'evening':(.42,.2,.27),'night':(.028,.036,.07)}[tod],1); last=mx.outputs[2]
 if DARK:
     v=N.new('ShaderNodeTexVoronoi'); v.inputs['Scale'].default_value=95; Lk.new(tc.outputs['Generated'],v.inputs['Vector']); sr=N.new('ShaderNodeValToRGB'); sr.color_ramp.elements[0].color=(1,1,1,1); sr.color_ramp.elements[1].position=.055; sr.color_ramp.elements[1].color=(0,0,0,1); Lk.new(v.outputs['Distance'],sr.inputs[0])
     wn=N.new('ShaderNodeMix'); wn.data_type='RGBA'; wn.blend_type='MULTIPLY'; wn.inputs[0].default_value=1; Lk.new(sr.outputs[0],wn.inputs[6]); Lk.new(v.outputs['Color'],wn.inputs[7]); ad=N.new('ShaderNodeMix'); ad.data_type='RGBA'; ad.blend_type='ADD'; ad.inputs[0].default_value=.9 if tod=='night' else .3; Lk.new(last,ad.inputs[6]); Lk.new(wn.outputs[2],ad.inputs[7]); last=ad.outputs[2]
+if VDAY and VAR in 'de':   # тепле світанкове сяйво ліворуч
+    a_=N.new('ShaderNodeMapRange'); a_.interpolation_type='SMOOTHSTEP'; a_.inputs['From Min'].default_value=.05; a_.inputs['From Max'].default_value=-.5; Lk.new(sp.outputs['X'],a_.inputs['Value'])
+    b_=N.new('ShaderNodeMapRange'); b_.interpolation_type='SMOOTHSTEP'; b_.inputs['From Min'].default_value=.2; b_.inputs['From Max'].default_value=.0; Lk.new(sp.outputs['Z'],b_.inputs['Value'])
+    c_=N.new('ShaderNodeMath'); c_.operation='MULTIPLY'; Lk.new(a_.outputs[0],c_.inputs[0]); Lk.new(b_.outputs[0],c_.inputs[1]); d_=N.new('ShaderNodeMix'); d_.data_type='RGBA'; Lk.new(c_.outputs[0],d_.inputs[0]); Lk.new(last,d_.inputs[6]); d_.inputs[7].default_value=(2.,1.5,.85,1); last=d_.outputs[2]
 Lk.new(last,bg.inputs[0]); bg.inputs[1].default_value={'day':1.05,'afternoon':.9,'evening':.95,'night':1.9}[tod]
 def sun(az,el,e,col,ang): 
-    d=Vector((math.sin(az)*math.cos(el),-math.cos(az)*math.cos(el),math.sin(el))); l=light('SUN',(0,0,0),e,col,ang); l.visible_glossy=not DARK; l.rotation_euler=d.to_track_quat('Z','Y').to_euler()
+    d=Vector((math.sin(az)*math.cos(el),-math.cos(az)*math.cos(el),math.sin(el))); l=light('SUN',(0,0,0),e,col,ang); l.visible_glossy=not DARK; l.rotation_euler=d.to_track_quat('Z','Y').to_euler(); return l
 R_=math.radians
-if tod=='day': sun(R_(-40),R_(43),4.2,(1,.95,.87),.012)
-if tod=='afternoon': sun(R_(52),R_(19),3.6,(1,.72,.47),.015)
-if tod=='evening': sun(R_(-35),R_(35),.35,(.6,.65,1),.03)
-if tod=='night': sun(R_(-35),R_(38),.42,(.55,.68,1),.02)
+EQ=os.environ.get('EQ')=='1'   # лише обладнання з прозорим тлом і тінню: під зображення Ігоря
+if EQ: sun(R_(-122),R_(29),6.5,(1,.84,.62),.02); light('AREA',(0,-13,7),1150,(1,.97,.92),12,(math.radians(62),0,0),6).visible_glossy=False
+elif VAR=='e' and tod=='afternoon': sun(R_(58),R_(21),7.,(1,.74,.46),.013); light('AREA',(0,-13,7),650,(1,.93,.86),12,(math.radians(62),0,0),6).visible_glossy=False
+elif VDAY: sun(*{'d':(R_(-99),R_(19),9.5,(1,.8,.5),.012),'a':(R_(-124),R_(27),9.,(1,.8,.52),.014),'b':(R_(-48),R_(46),4.6,(1,.95,.86),.03),'c':(R_(-112),R_(31),5.2,(1,.88,.66),.02)}['d' if VAR=='e' else VAR]); light('AREA',(0,-13,7),{'d':1300,'a':1500,'b':200,'c':520}['d' if VAR=='e' else VAR],{'d':(1,.95,.88),'a':(1,.92,.82),'b':(1,1,1),'c':(.9,.96,1)}['d' if VAR=='e' else VAR],12,(math.radians(62),0,0),6).visible_glossy=False
+elif tod=='day': sun(R_(-40),R_(43),4.2,(1,.95,.87),.012)
+if tod=='afternoon' and VAR!='e': sun(R_(52),R_(19),3.6,(1,.72,.47),.015)
+if tod=='evening': sun(R_(-35),R_(35),.9 if VAR=='e' else .35,(.6,.65,1),.03)
+if tod=='night': sun(R_(-50),R_(38),1.0 if VAR=='e' else .42,(.55,.68,1),.02)
 if DARK:
-    px,py=(620,130) if tod=='evening' else (985,130); y=900; bm=bmesh.new(); bmesh.ops.create_uvsphere(bm,u_segments=48,v_segments=24,radius=21*K(y)); me=bpy.data.meshes.new('moon'); bm.to_mesh(me); bm.free(); me.polygons.foreach_set('use_smooth',[True]*len(me.polygons))
+    px,py=((600,135) if tod=='evening' else (640,140)) if VAR=='e' else (620,130) if tod=='evening' else (985,130); y=900; bm=bmesh.new(); bmesh.ops.create_uvsphere(bm,u_segments=48,v_segments=24,radius=21*K(y)); me=bpy.data.meshes.new('moon'); bm.to_mesh(me); bm.free(); me.polygons.foreach_set('use_smooth',[True]*len(me.polygons))
     m=mat('moon',(1,1,1),1,noise_=(.35,.38,.45),bscale=.075); b=m.node_tree.nodes['Principled BSDF']; m.node_tree.links.new(b.inputs['Base Color'].links[0].from_socket,b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value=1.1; o=obj('moon',me,m); o.location=(X(px,y),y,Z(py,y))
 if NOLAMP:  # прилади сплять: екрани й індикатори згасли
     for k in('ledg','ledb','lcd','hl','cy','fxt'):
         if k in MATS: b_=MATS[k].node_tree.nodes['Principled BSDF']; b_.inputs['Emission Strength'].default_value=0; b_.inputs['Base Color'].default_value=tuple(c*.25 for c in b_.inputs['Base Color'].default_value[:3])+(1,)
+if VAR=='e':   # окреме світло лише для будівель: краєвид лишається яким був
+    bc=bpy.data.collections.new('bud'); S.collection.children.link(bc)
+    for o in bpy.data.objects:
+        if o.type in('MESH','CURVE') and o.parent and (o.parent.name=='villa' or o.parent.name in('Gshed','Ghouse','Gmeter','Gpole')): bc.objects.link(o)
+    if tod=='day': sun(R_(-52),R_(33),4.2,(1,.93,.82),.01).light_linking.receiver_collection=bc
 # ---------- серпанок ----------
 hz={'day':(.5,.68,.88),'afternoon':(.84,.66,.54),'evening':(.4,.2,.25),'night':(.016,.03,.066)}[tod]; hL={'day':330,'afternoon':330,'evening':300,'night':260}[tod]
 for m in bpy.data.materials:
-    if not m.use_nodes or m.name.startswith('moon'): continue
+    if not m.use_nodes or m.name.startswith('moon') or m.name in('vw','vt','vroof','vs','vb','vf','vd','vg','vsd'): continue
     N=m.node_tree.nodes; Lk=m.node_tree.links; ou=next((n for n in N if n.type=='OUTPUT_MATERIAL'),None)
     if not ou or not ou.inputs[0].links: continue
     src=ou.inputs[0].links[0].from_socket; cdn=N.new('ShaderNodeCameraData'); q=N.new('ShaderNodeMath'); q.operation='SUBTRACT'; q.inputs[1].default_value=34; Lk.new(cdn.outputs['View Distance'],q.inputs[0])
     e1=N.new('ShaderNodeMath'); e1.operation='DIVIDE'; e1.inputs[1].default_value=-hL; Lk.new(q.outputs[0],e1.inputs[0]); e2=N.new('ShaderNodeMath'); e2.operation='EXPONENT'; Lk.new(e1.outputs[0],e2.inputs[0]); e3=N.new('ShaderNodeMath'); e3.operation='SUBTRACT'; e3.use_clamp=True; e3.inputs[0].default_value=1; Lk.new(e2.outputs[0],e3.inputs[1])
-    em=N.new('ShaderNodeEmission'); em.inputs[0].default_value=(*hz,1); mx=N.new('ShaderNodeMixShader'); Lk.new(e3.outputs[0],mx.inputs[0]); Lk.new(src,mx.inputs[1]); Lk.new(em.outputs[0],mx.inputs[2]); Lk.new(mx.outputs[0],ou.inputs[0])
+    em=N.new('ShaderNodeEmission'); em.inputs[0].default_value=(*hz,1)
+    if VAR:
+        q.inputs[1].default_value={'d':45,'a':24,'b':34,'c':21}['d' if VAR=='e' else VAR]; e1.inputs[1].default_value=-{'d':300,'a':105,'b':240,'c':46}['d' if VAR=='e' else VAR]; hc=(hz,hz) if not VDAY else {'d':((1.45,.95,.45),(.75,.78,.78)),'a':((1.15,.78,.42),(.62,.66,.66)),'b':((.6,.76,.9),(.55,.72,.9)),'c':((1.05,.95,.68),(.34,.5,.54))}['d' if VAR=='e' else VAR]
+        t2=N.new('ShaderNodeTexCoord'); sx=N.new('ShaderNodeSeparateXYZ'); Lk.new(t2.outputs['Window'],sx.inputs[0]); m2=N.new('ShaderNodeMapRange'); m2.interpolation_type='SMOOTHSTEP'; m2.inputs['From Min'].default_value=.12; m2.inputs['From Max'].default_value=.8; Lk.new(sx.outputs[0],m2.inputs['Value']); m3=N.new('ShaderNodeMix'); m3.data_type='RGBA'; Lk.new(m2.outputs[0],m3.inputs[0]); m3.inputs[6].default_value=(*hc[0],1); m3.inputs[7].default_value=(*hc[1],1); Lk.new(m3.outputs[2],em.inputs[0]); mx=N.new('ShaderNodeMixShader'); Lk.new(e3.outputs[0],mx.inputs[0]); Lk.new(src,mx.inputs[1]); Lk.new(em.outputs[0],mx.inputs[2]); Lk.new(mx.outputs[0],ou.inputs[0])
 # ---------- камера, рендер ----------
 cd=bpy.data.cameras.new('c'); cam=bpy.data.objects.new('c',cd); C.objects.link(cam); cam.location=(0,-D,EYE); cam.rotation_euler=(math.pi/2,0,0); cd.sensor_width=36; cd.lens=36*D/20; cd.shift_y=-EYE/20; cd.clip_end=3000; S.camera=cam
-S.render.engine='CYCLES'; cy=S.cycles; cy.device='CPU'; cy.samples=spp; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.03; cy.use_denoising=True; cy.max_bounces=6; cy.diffuse_bounces=3; cy.glossy_bounces=3; cy.sample_clamp_indirect=4; cy.caustics_reflective=cy.caustics_refractive=False
+S.render.engine='CYCLES'; cy=S.cycles; cy.device='CPU'; cy.samples=spp; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.03; cy.use_denoising=True; cy.denoising_input_passes='RGB_ALBEDO_NORMAL'; cy.denoising_prefilter='ACCURATE'; cy.max_bounces=6; cy.diffuse_bounces=3; cy.glossy_bounces=3; cy.sample_clamp_indirect=4; cy.caustics_reflective=cy.caustics_refractive=False
 S.render.resolution_x,S.render.resolution_y=2000,900; S.render.resolution_percentage=int(scale*100); S.view_settings.view_transform='AgX'; S.view_settings.look='AgX - Medium High Contrast' if DARK else 'AgX - High Contrast'; S.view_settings.exposure={'day':.1,'afternoon':.15,'evening':.55,'night':1.05}[tod]
+if VDAY: S.view_settings.exposure={'e':.3,'d':.3,'a':.35,'b':.22,'c':.3}[VAR]
 S.render.image_settings.file_format='PNG'; S.render.filepath=out; 
 if NOLAMP: S.render.use_border=S.render.use_crop_to_border=True; S.render.border_min_x,S.render.border_max_x=200/2000,(1256 if bare else 1180)/2000; S.render.border_min_y,S.render.border_max_y=(1-652/900,1-270/900) if bare else (1-656/900,1-396/900)
+print('OBJ',len(bpy.data.objects),'POLY',sum(len(m.polygons) for m in bpy.data.meshes),flush=True)
+import resource; print('MEM',resource.getrusage(resource.RUSAGE_SELF).ru_maxrss//1024,flush=True)
+if EQ:
+    keep=set(GR['shed']+GR['dev']+GR['meter']+GR['cab'])
+    for o in bpy.data.objects:
+        if o.type not in('LIGHT','EMPTY','CAMERA') and o not in keep: o.hide_render=True
+        if o.type=='LIGHT' and o.data.type=='POINT': o.hide_render=True
+    TG.hide_render=True
+    gp=mesh('catch',[(-14,-6.3,GZ),(16,-6.3,GZ),(16,30,GZ),(-14,30,GZ)],[(0,1,2,3)],mat('catch',(.09,.16,.04),1)); gp.is_shadow_catcher=True
+    S.render.film_transparent=True; S.render.image_settings.color_mode='RGBA'; S.render.use_border=S.render.use_crop_to_border=True
+    S.render.border_min_x,S.render.border_max_x=.1,.9; S.render.border_min_y,S.render.border_max_y=0,1-270/900
+    if os.environ.get('WALL')!='1': bpy.ops.render.render(write_still=True)
+    lo=mat('lampoff',(.5,.5,.48),.35)
+    for o in LMP: o.hide_render=True
+    for o in LFX: o.data.materials.clear(); o.data.materials.append(lo)
+    for k in('ledg','ledb','lcd','hl','cy','fxt'):
+        if k in MATS: b_=MATS[k].node_tree.nodes['Principled BSDF']; b_.inputs['Emission Strength'].default_value=0; b_.inputs['Base Color'].default_value=tuple(c*.25 for c in b_.inputs['Base Color'].default_value[:3])+(1,)
+    if os.environ.get('WALL')!='1': S.render.filepath=out.replace('.png','-off.png'); bpy.ops.render.render(write_still=True)
+    for o in GR['dev']: o.hide_render=True
+    S.render.filepath=out.replace('.png','-wall.png'); bpy.ops.render.render(write_still=True); raise SystemExit
 bpy.ops.render.render(write_still=True)
+if VAR=='e' and os.environ.get('PARTS')=='1':   # фрагменти навісу: лампи й екрани згасли; той самий без обладнання
+    import cv2
+    x0,x1,y0,y1=200,1010,285,660; S.render.use_border=S.render.use_crop_to_border=True; S.render.border_min_x,S.render.border_max_x=x0/2000,x1/2000; S.render.border_min_y,S.render.border_max_y=1-y1/900,1-y0/900
+    for o in LMP: o.hide_render=True
+    lo=mat('lampoff',(.5,.5,.48),.35)
+    for o in LFX: o.data.materials.clear(); o.data.materials.append(lo)
+    for k in('ledg','ledb','lcd','hl','cy','fxt'):
+        if k in MATS: b_=MATS[k].node_tree.nodes['Principled BSDF']; b_.inputs['Emission Strength'].default_value=0; b_.inputs['Base Color'].default_value=tuple(c*.25 for c in b_.inputs['Base Color'].default_value[:3])+(1,)
+    S.render.filepath=out.replace('.png','-off.png'); bpy.ops.render.render(write_still=True)
+    for o in GR['dev']: o.hide_render=True
+    S.render.filepath=out.replace('.png','-wall.png'); bpy.ops.render.render(write_still=True)

@@ -23,10 +23,8 @@ jobs:
           node --input-type=module --check < energy-home-overview-card.js
           version=$(sed -n 's/.*VERSION = "\([0-9][0-9.]*\)".*/\1/p' energy-home-overview-card.js | head -n 1)
           if [ -z "$version" ]; then echo "No card version found"; exit 1; fi
-          test "$(ls scene-*.webp | wc -l)" = 16
-          test "$(ls wall-*.webp | wc -l)" = 16
-          test "$(ls off-*.webp | wc -l)" = 16
+          for f in scene-summer.jpg equip-summer.webp off-summer.webp wall-summer.webp; do test -s "$f"; done
           tag="v$version"
           if gh release view "$tag" > /dev/null 2>&1; then echo "$tag already exists"; exit 0; fi
           gh release create "$tag" --target "$GITHUB_SHA" --title "Energy Home Overview Card $tag" \
-            --generate-notes energy-home-overview-card.js scene-*.webp off-*.webp wall-*.webp
+            --generate-notes energy-home-overview-card.js scene-*.jpg equip-*.webp off-*.webp wall-*.webp

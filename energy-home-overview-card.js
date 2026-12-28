@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.4.2 — загальний дашборд енергосистеми для Home Assistant.
- * Сцени — власний 3D-рендер (Blender), зроблений для цієї картки. */
+/* energy-home-overview-card v0.5.0 — загальний дашборд енергосистеми для Home Assistant.
+ * Фон — зображення автора репозиторію; обладнання — власний 3D-рендер (Blender). */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.4.2";
+const TAG = "energy-home-overview-card", VERSION = "0.5.0";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -131,8 +131,11 @@ const DEV = {
   home: ["Будинок", keys("home_", "load_")],
   heat: ["Котельня", keys("heat_")],
 };
-const COL = { solis:103, micro:254, fox:406, deye:562, battery:724, msb:878 };
-const BUS = 672, MX = 1084;
+// Прилади під навісом: центр таблички x, y, її масштаб (далі — дрібніше) і верх зони натискання.
+const NP = { solis:[102, 574, 0.92, 317], micro:[240, 562, 0.86, 312], fox:[368, 551, 0.83, 306], deye:[491, 541, 0.8, 302], battery:[610, 530, 0.74, 297], msb:[715, 522, 0.68, 293] };
+// Що закрити, коли прилад приховано: панелі на даху (x від, до) і сам прилад на стіні (x від, до).
+const AREA = { solis:[26, 189, 40, 162], micro:[189, 308, 162, 308], fox:[316, 424, 314, 430], msb:[674, 756, 654, 768] };
+const MX = 1084;
 // Червоний: з мережі. Зелений: генерація та віддача. Бурштиновий: розряд акумулятора й тепло.
 const AMBER = "#ffbe45", GREEN = "#7dee98", RED = "#ff6f61", INK = "#f3f7fb";
 
@@ -142,7 +145,8 @@ const pw = v => v == null ? "—" : Math.abs(v) < 999.5 ? `${nf(Math.round(v) ||
 const UNIT = { W:"Вт", kW:"кВт", V:"В", A:"А", Hz:"Гц", kWh:"кВт·год", MWh:"МВт·год", Wh:"Вт·год" };
 const DEAD = ["unavailable", "unknown", "none", ""];
 
-const HX = 1427, PX = 1225;
+const PX = 1225;
+const MENU = false; // меню «Вигляд сцени» повернеться, коли для цього фону з'являться інші пори року й час доби
 const same = s => String(s ?? "").trim().toLowerCase().replace(/[авеікмнорстух]/g, c => "abeikmhopctyx"["авеікмнорстух".indexOf(c)]);
 const SEASONS = [["auto", "Авто"], ["winter", "Зима"], ["spring", "Весна"], ["summer", "Літо"], ["autumn", "Осінь"]];
 const TIMES = [["auto", "Авто"], ["day", "До обіду"], ["afternoon", "Після обіду"], ["evening", "Вечір"], ["night", "Ніч"]];
@@ -172,10 +176,6 @@ class EnergyOverviewCard extends HTMLElement {
       schema:[
         { name:"title", selector:{ text:{} } },
         group("look", "Вигляд", [
-          { name:"season", selector:pick(SEASONS) },
-          { name:"scene", selector:pick(TIMES) },
-          ...["day_start", "afternoon_start", "evening_start", "night_start"].map(name => ({ name, selector:{ time:{ no_second:true } } })),
-          { name:"view_menu", selector:{ boolean:{} } },
           { name:"animation", selector:{ boolean:{} } },
           { name:"auto_lamps", selector:{ boolean:{} } },
           { name:"hide", selector:{ select:{ multiple:true, options:["solis", "micro", "fox", "msb", "heat"].map(value => ({ value, label:DEV[value][0] })) } } },
@@ -201,7 +201,7 @@ class EnergyOverviewCard extends HTMLElement {
     this.config = config; this.ids = null; this.sceneKey = "";
     // Вибір з меню діє, доки в налаштуваннях картки не змінили пору року чи час доби.
     this.sig = `${config.season ?? "auto"}|${config.scene ?? "auto"}`; this.view = {};
-    if (config.view_menu !== false) try { const v = JSON.parse(localStorage.getItem(STORE)); if (v?.sig === this.sig) this.view = v; } catch {}
+    if (MENU) try { const v = JSON.parse(localStorage.getItem(STORE)); if (v?.sig === this.sig) this.view = v; } catch {}
     if (this._hass) this.hass = this._hass;
   }
   getCardSize() { return 12; }
@@ -336,17 +336,17 @@ class EnergyOverviewCard extends HTMLElement {
 
   /* ---------- Малювання ---------- */
   build(sc) {
-    const d = sc.dark, hide = new Set(this.config.hide ?? []), key = `${sc.season}-${sc.time}`;
+    const d = false, hide = new Set(this.config.hide ?? []), key = "summer";
     const wire = (id, kind, path) => `<g class="wire ${kind}" data-w="${id}"><path class="base" d="${path}"/><path class="flow" d="${path}"/></g>`;
     const plate = (id, x, y, width) => `<rect class="plate" x="${x - width / 2}" y="${y}" width="${width}" height="88" rx="12"/>
       <text class="n" x="${x}" y="${y + 22}">${esc({ micro:"Мікро Deye", fox:"Мікро Fox", deye:"Гібрид Deye" }[id] ?? DEV[id][0])}</text>
       <text class="v" x="${x}" y="${y + 52}" data-v="${id}"></text><text class="s" x="${x}" y="${y + 76}" data-s="${id}"></text>`;
     const dev = (id, body) => `<g class="dev" data-dev="${id}" role="button" tabindex="0" aria-label="${esc(DEV[id][0])}: докладно">${body}</g>`;
     // Приховане обладнання закриваємо тим самим місцем порожнього фону.
-    const cover = id => `<filter id="f-${id}" x="-20%" width="140%" y="-20%" height="140%"><feGaussianBlur stdDeviation="7"/></filter><mask id="k-${id}" maskUnits="userSpaceOnUse" x="0" y="270" width="1056" height="382"><rect x="${COL[id] - (id === "msb" ? 92 : 70)}" y="285" width="${id === "msb" ? 162 : 140}" height="355" fill="#fff" filter="url(#f-${id})"/></mask><image href="${BASE}wall-${key}.webp${VER}" x="0" y="270" width="1056" height="382" preserveAspectRatio="none" mask="url(#k-${id})"/>`;
-    const col = id => hide.has(id) ? cover(id) : dev(id, `<rect class="hit" x="${COL[id] - 74}" y="280" width="148" height="364"/>${plate(id, COL[id], 556, 146)}`);
+    const cover = id => { const [a, b, x, z] = AREA[id]; return `<filter id="f-${id}" x="-20%" width="140%" y="-20%" height="140%"><feGaussianBlur stdDeviation="1.2"/></filter><mask id="k-${id}" maskUnits="userSpaceOnUse" x="0" y="285" width="810" height="375"><g fill="#fff" filter="url(#f-${id})"><rect x="${a}" y="288" width="${b - a}" height="106"/><rect x="${x}" y="390" width="${z - x}" height="${NP[id][1] + NP[id][2] * 44 - 390}"/></g></mask><image href="${BASE}wall-${key}.webp${VER}" x="0" y="285" width="810" height="375" preserveAspectRatio="none" mask="url(#k-${id})"/>`; };
+    const col = id => hide.has(id) ? cover(id) : dev(id, `<rect class="hit" x="${NP[id][0]-NP[id][2]*74}" y="${NP[id][3]}" width="${148*NP[id][2]}" height="${NP[id][1]+40-NP[id][3]}"/><g transform="translate(${NP[id][0]} ${NP[id][1]}) scale(${NP[id][2]})">${plate(id, 0, -44, 146)}</g>`);
     const kpi = ["Генерація", "Споживання", "Мережа", "Акумулятор", "Без мережі"].map((t, i) => `<g data-k="${i}"><text class="kn" x="${370 + i * 250}" y="34">${t}</text><text class="kv" x="${370 + i * 250}" y="73" data-kv="${i}"></text></g>`).join("");
-    const m0 = MX - 105, dx = COL.deye - 30;
+    const m0 = MX - 105;
     const meter = dev("meter", `<rect class="hit" x="${m0}" y="232" width="210" height="376"/>
       <text class="mt" x="${MX}" y="264">Загальний лічильник</text>
       <rect x="${m0 + 17}" y="281" width="176" height="230" rx="6" fill="${d ? "#b9e3c2" : "#c5d3bd"}"/><path d="M${m0 + 17} 281h176v60l-176 90z" fill="#fff" opacity=".13"/>
@@ -356,35 +356,41 @@ class EnergyOverviewCard extends HTMLElement {
       <text class="lcd big1" x="${MX}" y="392" data-m="n1"></text><text class="lcd big2" x="${MX}" y="448" data-m="n2"></text>
       <circle class="led" cx="${m0 + 30}" cy="545" r="6"/><text class="mt sm" x="${m0 + 43}" y="550" style="text-anchor:start" data-m="led"></text>
       <text class="mt sm" x="${MX}" y="571" data-m="imp"></text><text class="mt sm" x="${MX}" y="591" data-m="exp"></text>`);
-    const tri = [-7, 0, 7].map((o, i) => `<g class="wire core" data-w="home${i}"><path class="flow" d="M${m0 + 206} ${582 + o}H1262"/></g>`).join("");
     // Сцена з вимкненими лампами проявляється лише над приладами, які нічого не роблять.
-    const ids = Object.keys(COL), edge = i => i === 0 ? -40 : i === ids.length ? 1020 : (COL[ids[i - 1]] + COL[ids[i]]) / 2;
-    const lamps = ids.map((id, i) => `<rect class="lamp" data-off="${id}" x="${edge(i)}" y="380" width="${edge(i + 1) - edge(i) + .5}" height="300"/>`).join("");
-    const cells = [0, 1, 2, 3].flatMap(i => [0, 1, 2, 3, 4].map(k => `<rect data-soc="${i * 5 + k}" x="${COL.battery - 42 + k * 7.6}" y="${443 + i * 27.2}" width="5" height="8"/>`)).join("");
-    return `<ha-card><div class="stage ${d ? "dark" : "light"}"><div class="far" style="background-image:url(${BASE}scene-${key}.webp${VER})"></div>
-      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Схема енергосистеми"><image href="${BASE}scene-${key}.webp${VER}" x="-200" y="0" width="2000" height="900"/>
+    const ids = Object.keys(NP), edge = i => i === 0 ? -20 : i === ids.length ? 830 : (NP[ids[i - 1]][0] + NP[ids[i]][0]) / 2;
+    const lamps = ids.map((id, i) => `<rect class="lamp" data-off="${id}" x="${edge(i)}" y="260" width="${edge(i + 1) - edge(i) + .5}" height="420"/>`).join("");
+    return `<ha-card><div class="stage ${d ? "dark" : "light"}"><div class="far" style="background-image:url(${BASE}scene-${key}.jpg${VER})"></div>
+      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Схема енергосистеми"><image href="${BASE}scene-${key}.jpg${VER}" x="0" y="0" width="1600" height="900"/><image href="${BASE}equip-${key}.webp${VER}" x="0" y="270" width="1600" height="630"/>
         <filter id="lf" x="-5%" width="110%" y="-20%" height="140%"><feGaussianBlur stdDeviation="9 0"/></filter>
-        <mask id="lm" maskUnits="userSpaceOnUse" x="0" y="396" width="980" height="260"><g filter="url(#lf)">${lamps}</g></mask>
-        <image href="${BASE}off-${key}.webp${VER}" x="0" y="396" width="980" height="260" preserveAspectRatio="none" mask="url(#lm)"/>
-        ${wire("grid", "ac", `M${PX - 24} 200V412Q${PX - 24} 420 ${MX + 110} 420`)}
-        <g data-broken><path d="M${PX + 46} 156q-2 26 -20 38" fill="none" stroke="#0c0e10" stroke-width="4"/><path class="spark" d="M${PX + 34} 196l-12 14l9 1l-10 17l22 -20l-10 -1l10 -12z" fill="#ffd23c"/></g>
-        ${wire("meterbus", "ac", `M${MX} ${BUS}V612`)}
-        ${["solis", "micro", "fox"].map(id => hide.has(id) ? "" : wire(id, "ac", `M${COL[id]} 642V${BUS}`)).join("")}${wire("deye", "ac", `M${dx} 642V${BUS}`)}
-        ${wire("bus1", "bus", `M${COL.solis} ${BUS}H${COL.micro}`)}${wire("bus2", "bus", `M${COL.micro} ${BUS}H${COL.fox}`)}${wire("bus3", "bus", `M${COL.fox} ${BUS}H${dx}`)}${wire("bus4", "bus", `M${dx} ${BUS}H${MX}`)}
-        ${wire("ups1", "ups", `M${COL.deye + 30} 646V694Q${COL.deye + 32} 712 ${COL.deye + 56} 712H1265Q1289 710 1289 686V622`)}${tri}
-        ${wire("bat", "dc", `M${COL.deye + 58} 500H${COL.battery - 60}`)}${hide.has("msb") ? "" : wire("msb", "dc", `M${COL.msb - 39} 500H${COL.battery + 60}`)}${cells}
-        ${Object.keys(COL).sort((a, b) => hide.has(b) - hide.has(a)).map(col).join("")}
-        ${meter}
-        ${dev("home", `<rect class="hit" x="1262" y="270" width="330" height="240"/>${plate("home", HX, 258, 226)}`)}
-        <text class="avr" x="1289" y="580">АВР</text><circle data-avr cx="1289" cy="598" r="7" stroke="#0c1218" stroke-width="2"/>
-        ${hide.has("heat") ? "" : dev("heat", `<rect class="hit" x="1322" y="514" width="266" height="164"/><rect class="plate" x="1284" y="726" width="304" height="156" rx="12"/>
+        <mask id="lm" maskUnits="userSpaceOnUse" x="0" y="285" width="810" height="375"><g filter="url(#lf)">${lamps}</g></mask>
+        <image href="${BASE}off-${key}.webp${VER}" x="0" y="270" width="1600" height="630" preserveAspectRatio="none" mask="url(#lm)"/>
+        <g data-broken transform="translate(630.5 189.4) scale(.75)"><path d="M${PX + 46} 156q-2 26 -20 38" fill="none" stroke="#0c0e10" stroke-width="4"/><path class="spark" d="M${PX + 34} 196l-12 14l9 1l-10 17l22 -20l-10 -1l10 -12z" fill="#ffd23c"/></g>
+        <clipPath id="mt"><path clip-rule="evenodd" d="M-300 0H1900V900H-300zM1268.8 458V777L1286 784.5H1464V458zM1411.5 784V850H1427V784z"/></clipPath><g clip-path="url(#mt)">${hide.has("solis") ? "" : wire("solis","ac","M141.8 604.5L141.8 626.8")}
+          ${hide.has("micro") ? "" : wire("micro","ac","M275.0 591.9L275.0 613.4")}
+          ${hide.has("fox") ? "" : wire("fox","ac","M399.5 580.1L399.5 600.9")}
+          ${wire("deye","ac","M496.2 570.9L496.2 591.1")}
+          ${wire("bus1","bus","M141.8 626.8L275.0 613.4")}
+          ${wire("bus2","bus","M275.0 613.4L399.5 600.9")}
+          ${wire("bus3","bus","M399.5 600.9L496.2 591.1")}
+          ${wire("bus4","bus","M496.2 591.1L801.9 560.3L813.7 559.1L813.7 571.0L1015.3 536.5L1235.7 592.2L1290 605.4")}
+          ${wire("home0","core","M1290 593.5L1236.7 583.8L1016.3 529.5L889.9 498.6L889.7 453.3")}
+          ${wire("ups1","ups","M540.3 565.3L540.3 571.9L805.6 546.4L825.6 547.5L874.1 498.6L873.8 453.3")}
+          ${wire("grid","ac","M1529.4 324.6L1529.4 801.1L1391.4 801.1L1391.4 788")}
+          ${wire("bat","dc","M533.4 461.9L568.6 459.8")}
+          ${hide.has("msb") ? "" : wire("msb","dc","M690.5 452.2L650.5 454.7")}
+          </g><rect data-soc="0" x="581.8" y="416.6" width="4.2" height="6.2"/><rect data-soc="1" x="587.2" y="416.3" width="4.2" height="6.2"/><rect data-soc="2" x="592.6" y="416.0" width="4.2" height="6.2"/><rect data-soc="3" x="598.0" y="415.8" width="4.2" height="6.2"/><rect data-soc="4" x="603.4" y="415.5" width="4.2" height="6.2"/><rect data-soc="5" x="581.8" y="436.7" width="4.2" height="6.2"/><rect data-soc="6" x="587.2" y="436.4" width="4.2" height="6.2"/><rect data-soc="7" x="592.6" y="436.1" width="4.2" height="6.2"/><rect data-soc="8" x="598.0" y="435.8" width="4.2" height="6.2"/><rect data-soc="9" x="603.4" y="435.5" width="4.2" height="6.2"/><rect data-soc="10" x="581.8" y="456.8" width="4.2" height="6.2"/><rect data-soc="11" x="587.2" y="456.4" width="4.2" height="6.2"/><rect data-soc="12" x="592.6" y="456.1" width="4.2" height="6.2"/><rect data-soc="13" x="598.0" y="455.8" width="4.2" height="6.2"/><rect data-soc="14" x="603.4" y="455.5" width="4.2" height="6.2"/><rect data-soc="15" x="581.8" y="476.9" width="4.2" height="6.2"/><rect data-soc="16" x="587.2" y="476.5" width="4.2" height="6.2"/><rect data-soc="17" x="592.6" y="476.2" width="4.2" height="6.2"/><rect data-soc="18" x="598.0" y="475.8" width="4.2" height="6.2"/><rect data-soc="19" x="603.4" y="475.4" width="4.2" height="6.2"/>
+        ${Object.keys(NP).sort((a, b) => hide.has(b) - hide.has(a)).map(col).join("")}
+        <g transform="translate(444.94 263.07) scale(0.8574)">${meter}</g>
+        ${dev("home", `<rect class="hit" x="868.6" y="296.6" width="234.4999999999999" height="95"/><rect class="hit" x="1170" y="200" width="310" height="180"/>${plate("home", 1322, 106, 226)}`)}
+        <circle data-avr cx="881" cy="443" r="5.5" stroke="#0c1218" stroke-width="2"/>
+        ${hide.has("heat") ? "" : dev("heat", `<rect class="hit" x="912.3" y="386.6" width="184.5" height="111.59999999999997"/><g transform="translate(-408 -620)"><rect class="plate" x="1284" y="726" width="304" height="156" rx="12"/>
           <text class="n" x="1300" y="750" style="text-anchor:start">Котельня</text><text class="s" x="1572" y="750" style="text-anchor:end" data-h="bat"></text>
           ${[["heat_t1", "Суміш ТВ"], ["heat_t2", "ТВ котел"], ["heat_t3", "Кімната"], ["heat_t4", "Опалення"]].map(([k, t], i) => { const x = 1300 + (i % 2) * 140, y = 779 + (i >> 1) * 47; return `<text class="s" x="${x}" y="${y}" style="text-anchor:start">${t}</text><text class="t" x="${x}" y="${y + 23}" data-h="${k}"></text>`; }).join("")}
-          ${[["heat_boiler_1", "Бойлер 1", 1306], ["heat_boiler_2", "Бойлер 2", 1404], ["heat_gas", "Газ", 1504]].map(([k, t, x]) => `<circle cx="${x}" cy="867" r="5" data-d="${k}"/><text class="s" x="${x + 10}" y="872" style="text-anchor:start">${t}</text>`).join("")}`)
-          + [["heat_boiler_1", 1354, 588], ["heat_boiler_2", 1406, 588], ["heat_gas", 1471, 560]].map(([k, x, y]) => `<circle class="heat" cx="${x}" cy="${y}" r="7" data-lamp="${k}"/>`).join("")}
-        <g class="pill"><rect class="plate" x="1314" y="217" width="226" height="34" rx="17"/><circle data-g="dot" cx="1334" cy="234" r="6"/><text class="s" x="1434" y="240" data-g="txt"></text></g>
+          ${[["heat_boiler_1", "Бойлер 1", 1306], ["heat_boiler_2", "Бойлер 2", 1404], ["heat_gas", "Газ", 1504]].map(([k, t, x]) => `<circle cx="${x}" cy="867" r="5" data-d="${k}"/><text class="s" x="${x + 10}" y="872" style="text-anchor:start">${t}</text>`).join("")}</g>`)
+          + `<circle cx="952.4" cy="441" r="6" fill="#d9dde0"/>` + [["heat_boiler_1", 952.4, 441.0], ["heat_boiler_2", 988.8, 441.4], ["heat_gas", 1034.4, 422.4]].map(([k, x, y]) => `<circle class="heat" cx="${x}" cy="${y}" r="4.5" data-lamp="${k}"/>`).join("")}
+        <g class="pill" transform="translate(-53 205)"><rect class="pb" x="1314" y="217" width="226" height="34" rx="17"/><circle data-g="dot" cx="1334" cy="234" r="6"/><text class="s" x="1434" y="240" data-g="txt"></text></g>
         <rect class="bar" x="-1200" y="-2" width="4000" height="96" fill="#0b1725" fill-opacity=".9"/>
-        ${this.config.view_menu === false ? "<g>" : `<g class="dev" data-dev="view" role="button" tabindex="0" aria-label="Пора року й час доби"><rect class="hit focus" x="30" y="6" width="226" height="82" rx="10"/><path class="gear" d="M176 40h34M176 50h34M176 60h34"/><circle class="knob" cx="186" cy="40" r="4.5"/><circle class="knob" cx="201" cy="50" r="4.5"/><circle class="knob" cx="191" cy="60" r="4.5"/>`}<text class="clock" x="48" y="54" data-c="t"></text><text class="kn" x="48" y="80" style="text-anchor:start" data-c="d"></text></g>${kpi}
+        ${!MENU ? "<g>" : `<g class="dev" data-dev="view" role="button" tabindex="0" aria-label="Пора року й час доби"><rect class="hit focus" x="30" y="6" width="226" height="82" rx="10"/><path class="gear" d="M176 40h34M176 50h34M176 60h34"/><circle class="knob" cx="186" cy="40" r="4.5"/><circle class="knob" cx="201" cy="50" r="4.5"/><circle class="knob" cx="191" cy="60" r="4.5"/>`}<text class="clock" x="48" y="54" data-c="t"></text><text class="kn" x="48" y="80" style="text-anchor:start" data-c="d"></text></g>${kpi}
       </svg></div>
       <div class="tiles"></div><div class="loads"></div><div class="note"></div>
       <aside class="drawer" hidden></aside></ha-card>`;
@@ -440,9 +446,8 @@ class EnergyOverviewCard extends HTMLElement {
     flow("bus1", o.solis, GREEN); flow("bus2", o.solis + o.micro, GREEN);
     const three = o.solis + o.micro + o.fox; flow("bus3", three, GREEN);
     const mix = imp ? RED : GREEN, deyeColor = o.deye < 0 ? mix : m.pv > 20 || !(m.bat > 0) ? GREEN : AMBER;
-    flow("deye", o.deye, deyeColor); const siteColor = m.site < 0 ? mix : three > 0 ? GREEN : deyeColor; flow("bus4", m.site, siteColor); flow("meterbus", m.site, siteColor);
-    const load = [1, 2, 3].map(i => this.num(`load_l${i}_power`)), perPhase = load.every(x => x != null);
-    for (let i = 0; i < 3; i++) flow(`home${i}`, direct > 4 ? (perPhase ? Math.max(5, load[i]) : direct / 3) : 0, "#fff");
+    flow("deye", o.deye, deyeColor); const siteColor = m.site < 0 ? mix : three > 0 ? GREEN : deyeColor; flow("bus4", m.site, siteColor);
+    flow("home0", direct > 4 ? direct : 0, "#fff");
     const upsColor = off || (m.bat > 0 && o.deye > 0) ? AMBER : mix; flow("ups1", m.ups, upsColor);
     flow("bat", m.bat == null ? 0 : -m.bat, m.bat > 0 ? AMBER : GREEN); flow("msb", m.src.msb, GREEN);
     q("[data-broken]").style.display = off ? "" : "none"; q("[data-avr]").style.fill = off ? "#ff5a4a" : "#46e07a";
@@ -503,7 +508,7 @@ class EnergyOverviewCard extends HTMLElement {
 
     T.meter = [K[2][0], dir.replace(/^[←→] /, ""), K[2][1]];
     q(".tiles").innerHTML = `<p><span>Генерація</span><b style="color:${K[0][1] ?? INK}">${esc(K[0][0])}</b><small>Без мережі ${esc(K[4][0])}</small></p>` + ["meter", "home", "heat", "battery", "deye", "solis", "micro", "fox", "msb"].filter(id => T[id]).map(id =>
-      `<button data-dev="${id}"><span>${esc(DEV[id][0])}</span><b style="color:${T[id][2] ?? INK}">${esc(T[id][0])}</b><small>${esc(T[id][1])}</small></button>`).join("") + (this.config.view_menu === false ? "" : `<button data-dev="view"><span>Вигляд сцени</span><b>${SEASONS.find(([k]) => this.sceneKey.startsWith(k))[1]}</b><small>${TIMES.find(([k]) => this.sceneKey.endsWith(`-${k}`))[1].toLowerCase()}</small></button>`);
+      `<button data-dev="${id}"><span>${esc(DEV[id][0])}</span><b style="color:${T[id][2] ?? INK}">${esc(T[id][0])}</b><small>${esc(T[id][1])}</small></button>`).join("") + (!MENU ? "" : `<button data-dev="view"><span>Вигляд сцени</span><b>${SEASONS.find(([k]) => this.sceneKey.startsWith(k))[1]}</b><small>${TIMES.find(([k]) => this.sceneKey.endsWith(`-${k}`))[1].toLowerCase()}</small></button>`);
     q(".loads").innerHTML = (this.config.loads ?? []).map(x => {
       const id = x.entity ?? x, s = this._hass.states[id], u = s?.attributes?.unit_of_measurement;
       const v = !s ? "не знайдено" : s.state === "on" ? "увімк." : s.state === "off" ? "вимк." : DEAD.includes(s.state) ? "недоступно" : `${String(s.state).replace(".", ",")}${u ? ` ${UNIT[u] ?? u}` : ""}`;
@@ -556,7 +561,7 @@ text{fill:${INK};text-anchor:middle;font-variant-numeric:tabular-nums}
 .wire path{fill:none;stroke-linejoin:round}.wire:not(.on){display:none}
 .base{stroke:#070d13;stroke-width:9;stroke-opacity:.72;stroke-linecap:round}.ups .base{stroke-opacity:.55}
 .flow{stroke:var(--c);stroke-width:5;stroke-dasharray:14 12;animation:run var(--t) linear infinite}
-.core .flow{stroke:#fff;stroke-width:3.2;stroke-dasharray:9 17}.ups .flow{stroke-width:8;stroke-linecap:round;stroke-dasharray:.1 26}
+.wire .base{stroke-width:7}.wire .flow{stroke-width:4.4}.core .flow{stroke:#fff;stroke-width:3.2;stroke-dasharray:9 17}.ups .flow{stroke-width:6.5;stroke-linecap:round;stroke-dasharray:.1 26}
 .wire.rev .flow{animation-direction:reverse}@keyframes run{from{stroke-dashoffset:104.4}to{stroke-dashoffset:0}}
 .t{font-size:22px;font-weight:700;text-anchor:start}.heat{fill:#ffb02e;stroke:#fff4d6;stroke-width:2;opacity:0}.heat.on{opacity:1;animation:led2 1.6s ease-in-out infinite}
 .lamp{fill:#fff;opacity:0;transition:opacity 1.2s}.lamp.dark{opacity:1}
@@ -578,8 +583,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 :host([narrow]) .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px}
 :host([narrow]) .tiles p{grid-column:1/-1;margin:0}:host([narrow]) .tiles :is(button,p){background:#16263a;border-radius:12px;padding:12px;display:grid;gap:2px}.tiles span,.tiles small{font-size:14px;color:#c9d6e3}.tiles b{font-size:22px;font-variant-numeric:tabular-nums}
 :host([narrow]) .stage{max-height:none;aspect-ratio:1600/810}:host([narrow]) svg{height:auto;aspect-ratio:16/9;inset:auto 0 0}:host([narrow]) .tiles{line-height:1.25}
-:host([narrow]) svg :is(text:not(.big1,.big2),.plate,.pill,.gear,.knob,.bar,.ph,[data-d]){display:none}
-:host(:not([narrow])) :is(.big1,.big2){display:none}.big1{font-size:74px;font-weight:800}.big2{font-size:50px;font-weight:700}
+:host([narrow]) svg :is(text:not(.big1,.big2),.plate,.gear,.knob,.bar,.ph,[data-d]){display:none}
+:host(:not([narrow])) :is(.big1,.big2){display:none}.pb{fill:#141f2a}.big1{font-size:74px;font-weight:800}.big2{font-size:50px;font-weight:700}
 :host([still]) *{animation:none!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 `;
 customElements.define(TAG, EnergyOverviewCard);
