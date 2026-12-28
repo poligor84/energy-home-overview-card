@@ -656,12 +656,14 @@ def sun(az,el,e,col,ang):
     d=Vector((math.sin(az)*math.cos(el),-math.cos(az)*math.cos(el),math.sin(el))); l=light('SUN',(0,0,0),e,col,ang); l.visible_glossy=not DARK; l.rotation_euler=d.to_track_quat('Z','Y').to_euler(); return l
 R_=math.radians
 EQ=os.environ.get('EQ')=='1'   # лише обладнання з прозорим тлом і тінню: під зображення Ігоря
-if EQ: sun(R_(-122),R_(29),6.5,(1,.84,.62),.02); light('AREA',(0,-13,7),1150,(1,.97,.92),12,(math.radians(62),0,0),6).visible_glossy=False
+if EQ and tod=='evening': sun(R_(-118),R_(12),1.1,(1,.45,.3),.05); light('AREA',(0,-13,7),210,(.78,.62,1),12,(math.radians(62),0,0),6).visible_glossy=False
+elif EQ and tod=='night': light('AREA',(0,-13,7),26,(.5,.68,1),12,(math.radians(62),0,0),6).visible_glossy=False
+elif EQ: sun(R_(-122),R_(29),6.5,(1,.84,.62),.02); light('AREA',(0,-13,7),1150,(1,.97,.92),12,(math.radians(62),0,0),6).visible_glossy=False
 elif VAR=='e' and tod=='afternoon': sun(R_(58),R_(21),7.,(1,.74,.46),.013); light('AREA',(0,-13,7),650,(1,.93,.86),12,(math.radians(62),0,0),6).visible_glossy=False
 elif VDAY: sun(*{'d':(R_(-99),R_(19),9.5,(1,.8,.5),.012),'a':(R_(-124),R_(27),9.,(1,.8,.52),.014),'b':(R_(-48),R_(46),4.6,(1,.95,.86),.03),'c':(R_(-112),R_(31),5.2,(1,.88,.66),.02)}['d' if VAR=='e' else VAR]); light('AREA',(0,-13,7),{'d':1300,'a':1500,'b':200,'c':520}['d' if VAR=='e' else VAR],{'d':(1,.95,.88),'a':(1,.92,.82),'b':(1,1,1),'c':(.9,.96,1)}['d' if VAR=='e' else VAR],12,(math.radians(62),0,0),6).visible_glossy=False
 elif tod=='day': sun(R_(-40),R_(43),4.2,(1,.95,.87),.012)
 if tod=='afternoon' and VAR!='e': sun(R_(52),R_(19),3.6,(1,.72,.47),.015)
-if tod=='evening': sun(R_(-35),R_(35),.9 if VAR=='e' else .35,(.6,.65,1),.03)
+if tod=='evening' and not EQ: sun(R_(-35),R_(35),.9 if VAR=='e' else .35,(.6,.65,1),.03)
 if tod=='night': sun(R_(-50),R_(38),1.0 if VAR=='e' else .42,(.55,.68,1),.02)
 if DARK:
     px,py=((600,135) if tod=='evening' else (640,140)) if VAR=='e' else (620,130) if tod=='evening' else (985,130); y=900; bm=bmesh.new(); bmesh.ops.create_uvsphere(bm,u_segments=48,v_segments=24,radius=21*K(y)); me=bpy.data.meshes.new('moon'); bm.to_mesh(me); bm.free(); me.polygons.foreach_set('use_smooth',[True]*len(me.polygons))

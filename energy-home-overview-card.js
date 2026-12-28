@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.5.0 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.6.0 — загальний дашборд енергосистеми для Home Assistant.
  * Фон — зображення автора репозиторію; обладнання — власний 3D-рендер (Blender). */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.5.0";
+const TAG = "energy-home-overview-card", VERSION = "0.6.0";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -146,7 +146,6 @@ const UNIT = { W:"Вт", kW:"кВт", V:"В", A:"А", Hz:"Гц", kWh:"кВт·г
 const DEAD = ["unavailable", "unknown", "none", ""];
 
 const PX = 1225;
-const MENU = false; // меню «Вигляд сцени» повернеться, коли для цього фону з'являться інші пори року й час доби
 const same = s => String(s ?? "").trim().toLowerCase().replace(/[авеікмнорстух]/g, c => "abeikmhopctyx"["авеікмнорстух".indexOf(c)]);
 const SEASONS = [["auto", "Авто"], ["winter", "Зима"], ["spring", "Весна"], ["summer", "Літо"], ["autumn", "Осінь"]];
 const TIMES = [["auto", "Авто"], ["day", "До обіду"], ["afternoon", "Після обіду"], ["evening", "Вечір"], ["night", "Ніч"]];
@@ -176,6 +175,10 @@ class EnergyOverviewCard extends HTMLElement {
       schema:[
         { name:"title", selector:{ text:{} } },
         group("look", "Вигляд", [
+          { name:"season", selector:pick(SEASONS) },
+          { name:"scene", selector:pick(TIMES) },
+          ...["day_start", "afternoon_start", "evening_start", "night_start"].map(name => ({ name, selector:{ time:{ no_second:true } } })),
+          { name:"view_menu", selector:{ boolean:{} } },
           { name:"animation", selector:{ boolean:{} } },
           { name:"auto_lamps", selector:{ boolean:{} } },
           { name:"hide", selector:{ select:{ multiple:true, options:["solis", "micro", "fox", "msb", "heat"].map(value => ({ value, label:DEV[value][0] })) } } },
@@ -201,7 +204,7 @@ class EnergyOverviewCard extends HTMLElement {
     this.config = config; this.ids = null; this.sceneKey = "";
     // Вибір з меню діє, доки в налаштуваннях картки не змінили пору року чи час доби.
     this.sig = `${config.season ?? "auto"}|${config.scene ?? "auto"}`; this.view = {};
-    if (MENU) try { const v = JSON.parse(localStorage.getItem(STORE)); if (v?.sig === this.sig) this.view = v; } catch {}
+    if (config.view_menu !== false) try { const v = JSON.parse(localStorage.getItem(STORE)); if (v?.sig === this.sig) this.view = v; } catch {}
     if (this._hass) this.hass = this._hass;
   }
   getCardSize() { return 12; }
@@ -336,14 +339,14 @@ class EnergyOverviewCard extends HTMLElement {
 
   /* ---------- Малювання ---------- */
   build(sc) {
-    const d = false, hide = new Set(this.config.hide ?? []), key = "summer";
+    const d = sc.dark, hide = new Set(this.config.hide ?? []), key = `${sc.season}-${sc.time}`, eq = `${sc.season === "winter" ? "winter" : "summer"}-${sc.time}`, bg = `${BASE}scene-${key}.${key === "summer-day" ? "jpg" : "webp"}${VER}`;
     const wire = (id, kind, path) => `<g class="wire ${kind}" data-w="${id}"><path class="base" d="${path}"/><path class="flow" d="${path}"/></g>`;
     const plate = (id, x, y, width) => `<rect class="plate" x="${x - width / 2}" y="${y}" width="${width}" height="88" rx="12"/>
       <text class="n" x="${x}" y="${y + 22}">${esc({ micro:"Мікро Deye", fox:"Мікро Fox", deye:"Гібрид Deye" }[id] ?? DEV[id][0])}</text>
       <text class="v" x="${x}" y="${y + 52}" data-v="${id}"></text><text class="s" x="${x}" y="${y + 76}" data-s="${id}"></text>`;
     const dev = (id, body) => `<g class="dev" data-dev="${id}" role="button" tabindex="0" aria-label="${esc(DEV[id][0])}: докладно">${body}</g>`;
     // Приховане обладнання закриваємо тим самим місцем порожнього фону.
-    const cover = id => { const [a, b, x, z] = AREA[id]; return `<filter id="f-${id}" x="-20%" width="140%" y="-20%" height="140%"><feGaussianBlur stdDeviation="1.2"/></filter><mask id="k-${id}" maskUnits="userSpaceOnUse" x="0" y="285" width="810" height="375"><g fill="#fff" filter="url(#f-${id})"><rect x="${a}" y="288" width="${b - a}" height="106"/><rect x="${x}" y="390" width="${z - x}" height="${NP[id][1] + NP[id][2] * 44 - 390}"/></g></mask><image href="${BASE}wall-${key}.webp${VER}" x="0" y="285" width="810" height="375" preserveAspectRatio="none" mask="url(#k-${id})"/>`; };
+    const cover = id => { const [a, b, x, z] = AREA[id]; return `<filter id="f-${id}" x="-20%" width="140%" y="-20%" height="140%"><feGaussianBlur stdDeviation="1.2"/></filter><mask id="k-${id}" maskUnits="userSpaceOnUse" x="0" y="285" width="810" height="375"><g fill="#fff" filter="url(#f-${id})"><rect x="${a}" y="288" width="${b - a}" height="106"/><rect x="${x}" y="390" width="${z - x}" height="${NP[id][1] + NP[id][2] * 44 - 390}"/></g></mask><g mask="url(#k-${id})"><image href="${bg}" x="0" y="0" width="1600" height="900"/><image href="${BASE}wall-${eq}.webp${VER}" x="0" y="270" width="1600" height="630"/></g>`; };
     const col = id => hide.has(id) ? cover(id) : dev(id, `<rect class="hit" x="${NP[id][0]-NP[id][2]*74}" y="${NP[id][3]}" width="${148*NP[id][2]}" height="${NP[id][1]+40-NP[id][3]}"/><g transform="translate(${NP[id][0]} ${NP[id][1]}) scale(${NP[id][2]})">${plate(id, 0, -44, 146)}</g>`);
     const kpi = ["Генерація", "Споживання", "Мережа", "Акумулятор", "Без мережі"].map((t, i) => `<g data-k="${i}"><text class="kn" x="${370 + i * 250}" y="34">${t}</text><text class="kv" x="${370 + i * 250}" y="73" data-kv="${i}"></text></g>`).join("");
     const m0 = MX - 105;
@@ -359,11 +362,11 @@ class EnergyOverviewCard extends HTMLElement {
     // Сцена з вимкненими лампами проявляється лише над приладами, які нічого не роблять.
     const ids = Object.keys(NP), edge = i => i === 0 ? -20 : i === ids.length ? 830 : (NP[ids[i - 1]][0] + NP[ids[i]][0]) / 2;
     const lamps = ids.map((id, i) => `<rect class="lamp" data-off="${id}" x="${edge(i)}" y="260" width="${edge(i + 1) - edge(i) + .5}" height="420"/>`).join("");
-    return `<ha-card><div class="stage ${d ? "dark" : "light"}"><div class="far" style="background-image:url(${BASE}scene-${key}.jpg${VER})"></div>
-      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Схема енергосистеми"><image href="${BASE}scene-${key}.jpg${VER}" x="0" y="0" width="1600" height="900"/><image href="${BASE}equip-${key}.webp${VER}" x="0" y="270" width="1600" height="630"/>
+    return `<ha-card><div class="stage ${d ? "dark" : "light"}"><div class="far" style="background-image:url(${bg})"></div>
+      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Схема енергосистеми"><image href="${bg}" x="0" y="0" width="1600" height="900"/><image href="${BASE}equip-${eq}.webp${VER}" x="0" y="270" width="1600" height="630"/>
         <filter id="lf" x="-5%" width="110%" y="-20%" height="140%"><feGaussianBlur stdDeviation="9 0"/></filter>
         <mask id="lm" maskUnits="userSpaceOnUse" x="0" y="285" width="810" height="375"><g filter="url(#lf)">${lamps}</g></mask>
-        <image href="${BASE}off-${key}.webp${VER}" x="0" y="270" width="1600" height="630" preserveAspectRatio="none" mask="url(#lm)"/>
+        <image href="${BASE}off-${eq}.webp${VER}" x="0" y="270" width="1600" height="630" preserveAspectRatio="none" mask="url(#lm)"/>
         <g data-broken transform="translate(630.5 189.4) scale(.75)"><path d="M${PX + 46} 156q-2 26 -20 38" fill="none" stroke="#0c0e10" stroke-width="4"/><path class="spark" d="M${PX + 34} 196l-12 14l9 1l-10 17l22 -20l-10 -1l10 -12z" fill="#ffd23c"/></g>
         <clipPath id="mt"><path clip-rule="evenodd" d="M-300 0H1900V900H-300zM1268.8 458V777L1286 784.5H1464V458zM1411.5 784V850H1427V784z"/></clipPath><g clip-path="url(#mt)">${hide.has("solis") ? "" : wire("solis","ac","M141.8 604.5L141.8 626.8")}
           ${hide.has("micro") ? "" : wire("micro","ac","M275.0 591.9L275.0 613.4")}
@@ -390,7 +393,7 @@ class EnergyOverviewCard extends HTMLElement {
           + `<circle cx="952.4" cy="441" r="6" fill="#d9dde0"/>` + [["heat_boiler_1", 952.4, 441.0], ["heat_boiler_2", 988.8, 441.4], ["heat_gas", 1034.4, 422.4]].map(([k, x, y]) => `<circle class="heat" cx="${x}" cy="${y}" r="4.5" data-lamp="${k}"/>`).join("")}
         <g class="pill" transform="translate(-53 205)"><rect class="pb" x="1314" y="217" width="226" height="34" rx="17"/><circle data-g="dot" cx="1334" cy="234" r="6"/><text class="s" x="1434" y="240" data-g="txt"></text></g>
         <rect class="bar" x="-1200" y="-2" width="4000" height="96" fill="#0b1725" fill-opacity=".9"/>
-        ${!MENU ? "<g>" : `<g class="dev" data-dev="view" role="button" tabindex="0" aria-label="Пора року й час доби"><rect class="hit focus" x="30" y="6" width="226" height="82" rx="10"/><path class="gear" d="M176 40h34M176 50h34M176 60h34"/><circle class="knob" cx="186" cy="40" r="4.5"/><circle class="knob" cx="201" cy="50" r="4.5"/><circle class="knob" cx="191" cy="60" r="4.5"/>`}<text class="clock" x="48" y="54" data-c="t"></text><text class="kn" x="48" y="80" style="text-anchor:start" data-c="d"></text></g>${kpi}
+        ${this.config.view_menu === false ? "<g>" : `<g class="dev" data-dev="view" role="button" tabindex="0" aria-label="Пора року й час доби"><rect class="hit focus" x="30" y="6" width="226" height="82" rx="10"/><path class="gear" d="M176 40h34M176 50h34M176 60h34"/><circle class="knob" cx="186" cy="40" r="4.5"/><circle class="knob" cx="201" cy="50" r="4.5"/><circle class="knob" cx="191" cy="60" r="4.5"/>`}<text class="clock" x="48" y="54" data-c="t"></text><text class="kn" x="48" y="80" style="text-anchor:start" data-c="d"></text></g>${kpi}
       </svg></div>
       <div class="tiles"></div><div class="loads"></div><div class="note"></div>
       <aside class="drawer" hidden></aside></ha-card>`;
@@ -508,7 +511,7 @@ class EnergyOverviewCard extends HTMLElement {
 
     T.meter = [K[2][0], dir.replace(/^[←→] /, ""), K[2][1]];
     q(".tiles").innerHTML = `<p><span>Генерація</span><b style="color:${K[0][1] ?? INK}">${esc(K[0][0])}</b><small>Без мережі ${esc(K[4][0])}</small></p>` + ["meter", "home", "heat", "battery", "deye", "solis", "micro", "fox", "msb"].filter(id => T[id]).map(id =>
-      `<button data-dev="${id}"><span>${esc(DEV[id][0])}</span><b style="color:${T[id][2] ?? INK}">${esc(T[id][0])}</b><small>${esc(T[id][1])}</small></button>`).join("") + (!MENU ? "" : `<button data-dev="view"><span>Вигляд сцени</span><b>${SEASONS.find(([k]) => this.sceneKey.startsWith(k))[1]}</b><small>${TIMES.find(([k]) => this.sceneKey.endsWith(`-${k}`))[1].toLowerCase()}</small></button>`);
+      `<button data-dev="${id}"><span>${esc(DEV[id][0])}</span><b style="color:${T[id][2] ?? INK}">${esc(T[id][0])}</b><small>${esc(T[id][1])}</small></button>`).join("") + (this.config.view_menu === false ? "" : `<button data-dev="view"><span>Вигляд сцени</span><b>${SEASONS.find(([k]) => this.sceneKey.startsWith(k))[1]}</b><small>${TIMES.find(([k]) => this.sceneKey.endsWith(`-${k}`))[1].toLowerCase()}</small></button>`);
     q(".loads").innerHTML = (this.config.loads ?? []).map(x => {
       const id = x.entity ?? x, s = this._hass.states[id], u = s?.attributes?.unit_of_measurement;
       const v = !s ? "не знайдено" : s.state === "on" ? "увімк." : s.state === "off" ? "вимк." : DEAD.includes(s.state) ? "недоступно" : `${String(s.state).replace(".", ",")}${u ? ` ${UNIT[u] ?? u}` : ""}`;
