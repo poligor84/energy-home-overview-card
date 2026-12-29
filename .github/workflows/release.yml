@@ -25,7 +25,8 @@ jobs:
           if [ -z "$version" ]; then echo "No card version found"; exit 1; fi
           test "$(ls scene-*.jpg scene-*.webp | wc -l)" = 16
           for n in equip off wall; do test "$(ls $n-*.webp | wc -l)" = 8; done
+          test "$(ls dim-*.webp | wc -l)" = 4
           tag="v$version"
           if gh release view "$tag" > /dev/null 2>&1; then echo "$tag already exists"; exit 0; fi
           gh release create "$tag" --target "$GITHUB_SHA" --title "Energy Home Overview Card $tag" \
-            --generate-notes energy-home-overview-card.js scene-*.jpg scene-*.webp equip-*.webp off-*.webp wall-*.webp
+            --generate-notes energy-home-overview-card.js scene-*.jpg scene-*.webp equip-*.webp off-*.webp wall-*.webp dim-*.webp

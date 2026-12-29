@@ -1,0 +1,21 @@
+# Два садові світильники на березі ставка й чотири низькі ліхтарики вздовж доріжки до будинку, такі самі, як намальовані на зображенні. lamps.py <вхід.jpg> <вихід.jpg>
+import cv2,numpy as np,sys
+from PIL import Image,ImageDraw,ImageFilter
+im=Image.open(sys.argv[1]); q,sub=im.quantization,im.layer[0][1:3]; im=im.convert('RGB'); S=8
+# чорну деталь на стіні гаража над АВР прибрано
+c=np.array(im); m=np.zeros(c.shape[:2],np.uint8); m[325:338,741:754]=255; im=Image.fromarray(cv2.inpaint(c,m,4,cv2.INPAINT_TELEA))
+for x,base,k in((283,571,.92),(637,523,.86),(1069,314,.27),(1043,322,.28),(1013,326.5,.29),(983,330.5,.30)):   # x, низ стовпчика, масштаб
+    x0,y0,w,h=int(x)-24,int(base)-46,48,56; p=im.crop((x0,y0,x0+w,y0+h)); old=p.copy()
+    sh=Image.new('L',p.size,0); ImageDraw.Draw(sh).ellipse((24-8*k,46-2.5*k,24+12*k,46+3*k),fill=120); p.paste((14,20,8),mask=sh.filter(ImageFilter.GaussianBlur(1.6)))
+    L=Image.new('RGBA',(w*S,h*S),(0,0,0,0)); d=ImageDraw.Draw(L); P=lambda *a:[((24+u*k)*S,(46+v*k)*S) for u,v in a]
+    d.polygon(P((-1.9,-26),(1.9,-26),(1.9,1),(-1.9,1)),fill=(22,24,24,255)); d.polygon(P((.7,-26),(1.9,-26),(1.9,1),(.7,1)),fill=(52,56,54,255))
+    d.polygon(P((-6,-36.5),(6,-36.5),(5,-26),(-5,-26)),fill=(226,228,222,255)); d.polygon(P((2.6,-36.5),(6,-36.5),(5,-26),(2.2,-26)),fill=(198,202,196,255))
+    d.polygon(P((-5.6,-39),(5.6,-39),(7,-36),(-7,-36)),fill=(30,33,34,255)); d.polygon(P((-5.6,-39),(5.6,-39),(6,-38.2),(-6,-38.2)),fill=(74,80,80,255))
+    l=L.resize(p.size,Image.LANCZOS).filter(ImageFilter.GaussianBlur(.35)); p.paste(l,mask=l.split()[3])
+    # трава перекриває низ стовпчика
+    a,b=np.array(p,np.float32),np.array(old,np.float32); r=np.random.RandomState(int(x)); m=np.zeros((h,w))
+    if k>.5:
+        for c in range(w): m[46-r.randint(1,6):,c]=1
+    b_=np.roll(b,5,1); a=a*(1-.85*m[...,None])+(b_*.85)*.85*m[...,None]; keep=np.abs(np.arange(w)-24)<4*(k>.5); o=np.array(p,np.float32); o[:,keep]=a[:,keep]
+    im.paste(Image.fromarray(np.clip(o,0,255).astype(np.uint8)),(x0,y0))
+im.save(sys.argv[2],quality=95,qtables=q,subsampling={(1,1):0,(2,1):1,(2,2):2}[sub])
