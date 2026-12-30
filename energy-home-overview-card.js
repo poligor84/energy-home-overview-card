@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.7.0 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.7.1 — загальний дашборд енергосистеми для Home Assistant.
  * Фон — зображення автора репозиторію; обладнання — власний 3D-рендер (Blender). */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.7.0";
+const TAG = "energy-home-overview-card", VERSION = "0.7.1";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -186,7 +186,7 @@ class EnergyOverviewCard extends HTMLElement {
       title:"Заголовок", season:"Пора року", scene:"Час доби", invert_meter:"Лічильник: змінити знак (плюс має означати споживання)",
       invert_battery:"Акумулятор: змінити знак (плюс має означати розряд)", micro_on_gen_port:"Мікроінвертор Deye підключено до порту GEN",
       fox_on_gen_port:"Мікроінвертор Fox підключено до порту GEN", voltage_min:"Нижня межа напруги, В", voltage_max:"Верхня межа напруги, В",
-      loads:"Споживачі та інші сутності під сценою", hide:"Приховати обладнання", animation:"Анімація потоків", auto_lamps:"Вимикати світло над приладами, які не працюють", hide_idle:"Прибирати табличку неактивного приладу", lights:"Світло в хаті вночі", lights_off:"Вимкнути світло в хаті о", lights_on:"Увімкнути світло в хаті о",
+      loads:"Споживачі та інші сутності під сценою", hide:"Приховати обладнання", animation:"Анімація потоків", auto_lamps:"Вимикати світло над приладами, які не працюють", hide_idle:"Прибирати табличку неактивного приладу", solid_temp:"Вогонь у твердопаливному котлі, коли він гарячіший за", lights:"Світло в хаті вночі", lights_off:"Вимкнути світло в хаті о", lights_on:"Увімкнути світло в хаті о",
       day_start:"«До обіду» починається о", afternoon_start:"«Після обіду» починається о", evening_start:"«Вечір» починається о", night_start:"«Ніч» починається о",
       view_menu:"Меню вигляду на картці (натискання на годинник)",
     };
@@ -203,6 +203,7 @@ class EnergyOverviewCard extends HTMLElement {
           { name:"lights", selector:pick(LIGHTS) },
           ...["lights_off", "lights_on"].map(name => ({ name, selector:{ time:{ no_second:true } } })),
           { name:"auto_lamps", selector:{ boolean:{} } }, { name:"hide_idle", selector:{ boolean:{} } },
+          { name:"solid_temp", selector:{ number:{ min:20, max:90, step:1, mode:"box", unit_of_measurement:"°C" } } },
           { name:"hide", selector:{ select:{ multiple:true, options:["solis", "micro", "fox", "msb", "heat"].map(value => ({ value, label:DEV[value][0] })) } } },
         ], "mdi:palette"),
         group("logic", "Знаки, підключення, межі", [
@@ -215,7 +216,7 @@ class EnergyOverviewCard extends HTMLElement {
       ],
       computeLabel:s => labels[s.name] ?? F[s.name]?.[0] ?? s.title ?? s.name,
       computeHelper:s => F[s.name] ? "Порожньо = знайти автоматично за назвою"
-        : { day_start:"Порожньо = схід сонця в Києві", afternoon_start:"Порожньо = 12:00", evening_start:"Порожньо = захід сонця в Києві", night_start:"Порожньо = кінець сутінків у Києві", lights_off:"Порожньо = 23:00", lights_on:"Порожньо = 06:00", hide_idle:"Типово увімкнено; прилад і далі можна натиснути", view_menu:"Вибір у меню зберігається лише в цьому браузері" }[s.name],
+        : { day_start:"Порожньо = схід сонця в Києві", afternoon_start:"Порожньо = 12:00", evening_start:"Порожньо = захід сонця в Києві", night_start:"Порожньо = кінець сутінків у Києві", lights_off:"Порожньо = 23:00", lights_on:"Порожньо = 06:00", solid_temp:"Порожньо = 40 °C, датчик Т2 · ТВ котел", hide_idle:"Типово увімкнено; прилад і далі можна натиснути", view_menu:"Вибір у меню зберігається лише в цьому браузері" }[s.name],
     };
   }
 
@@ -409,7 +410,7 @@ class EnergyOverviewCard extends HTMLElement {
           <text class="n" x="1300" y="750" style="text-anchor:start">Котельня</text><text class="s" x="1572" y="750" style="text-anchor:end" data-h="bat"></text>
           ${[["heat_t1", "Суміш ТВ"], ["heat_t2", "ТВ котел"], ["heat_t3", "Кімната"], ["heat_t4", "Опалення"]].map(([k, t], i) => { const x = 1300 + (i % 2) * 140, y = 779 + (i >> 1) * 47; return `<text class="s" x="${x}" y="${y}" style="text-anchor:start">${t}</text><text class="t" x="${x}" y="${y + 23}" data-h="${k}"></text>`; }).join("")}
           ${[["heat_boiler_1", "Бойлер 1", 1306], ["heat_boiler_2", "Бойлер 2", 1404], ["heat_gas", "Газ", 1504]].map(([k, t, x]) => `<circle cx="${x}" cy="867" r="5" data-d="${k}"/><text class="s" x="${x + 10}" y="872" style="text-anchor:start">${t}</text>`).join("")}</g>`)
-          + `<circle cx="952.4" cy="441" r="6" fill="${d ? "#8c846d" : "#d9dde0"}"/>` + [["heat_boiler_1", 952.4, 441.0], ["heat_boiler_2", 988.8, 441.4], ["heat_gas", 1034.4, 422.4]].map(([k, x, y]) => `<circle class="heat" cx="${x}" cy="${y}" r="4.5" data-lamp="${k}"/>`).join("")}
+          + `<circle cx="952.4" cy="441" r="7.2" fill="${d ? "#8c846d" : "#dcdddd"}"/>` + [["heat_boiler_1", 952.4, 441.0], ["heat_boiler_2", 988.8, 441.4], ["heat_gas", 1034.4, 422.4]].map(([k, x, y]) => `<circle class="heat" cx="${x}" cy="${y}" r="5.5" data-lamp="${k}"/>`).join("") + `<g class="fire" data-fire><radialGradient id="fg"><stop offset="0" stop-color="#ff8a1e" stop-opacity=".7"/><stop offset="1" stop-color="#ff6a00" stop-opacity="0"/></radialGradient><path d="M1071.8 464.8H1091.8V477H1073.2z" fill="#3a0d02"/><path class="fl" d="M1074.8 476.5C1074.2 472.9 1077.0 472.1 1077.6 468.5C1078.6 471.7 1080.9999999999998 472.9 1080.3999999999999 476.5z" fill="#ff6a14"/><path class="fl" d="M1079.1999999999998 476.5C1078.6 471.8 1081.9 470.8 1082.6 466.1C1083.8 470.3 1086.6 471.8 1086.0 476.5z" fill="#ff7a18"/><path class="fl" d="M1084.8 476.5C1084.2 472.6 1087.2 471.8 1087.8 467.9C1088.8 471.3 1091.3999999999999 472.6 1090.8 476.5z" fill="#ff6a14"/><path class="fl" d="M1078.1 476.5C1077.5 474.1 1079.6 473.5 1080 471.1C1080.7 473.3 1082.5 474.1 1081.9 476.5z" fill="#ffd04a"/><path class="fl" d="M1083.4 476.5C1082.8000000000002 473.9 1085.0 473.3 1085.4 470.7C1086.1 473.0 1088.0 473.9 1087.4 476.5z" fill="#ffd95e"/><ellipse class="glow" cx="1082" cy="472" rx="21" ry="17" fill="url(#fg)"/></g>`}
         <g data-broken transform="translate(1529.4 345) scale(.46)"><path class="spark" d="M9 -37L-23 6H-4L-10 37L23 -8H4L16 -37z" fill="#ffd23c" stroke="#17251b" stroke-width="5" stroke-linejoin="round"/></g>
         <g class="pill" transform="translate(-53 205)"><rect class="pb" x="1314" y="217" width="226" height="34" rx="17"/><circle data-g="dot" cx="1334" cy="234" r="6"/><text class="s" x="1437" y="240" data-g="txt"></text></g>
         <rect class="bar" x="-1200" y="-2" width="4000" height="96" fill="#0b1725" fill-opacity=".9"/>
@@ -502,8 +503,11 @@ class EnergyOverviewCard extends HTMLElement {
     const heats = ["heat_boiler_1", "heat_boiler_2", "heat_gas"].map(k => {
       const on = this.isOn(k), dot = q(`[data-d="${k}"]`), lamp = q(`[data-lamp="${k}"]`);
       if (dot) { dot.style.fill = on ? AMBER : on === false ? "#7d8c9b" : "none"; dot.style.stroke = on == null ? "#7d8c9b" : "none"; }
-      lamp?.classList.toggle("on", !!on); return on ? F[k][0] : null;
+      lamp?.classList.toggle("on", !!on); lamp?.classList.toggle("known", on != null); return on ? F[k][0] : null;
     }).filter(Boolean);
+    // твердопаливний котел: вогонь у топці, коли його вода гарячіша за поріг
+    const t2 = this.num("heat_t2"), burning = t2 != null && t2 > (Number.parseFloat(this.config.solid_temp) || 40);
+    q("[data-fire]")?.classList.toggle("on", burning); if (burning) heats.push("Твердопаливний котел");
     if (!hide.has("heat") && DEV.heat[1].some(k => this.ids[k])) T.heat = [deg("heat_t4"), heats.length ? `працює: ${heats.join(", ").toLowerCase()}` : `кімната ${deg("heat_t3")}`, null];
 
     // Світло над приладом горить, лише поки через нього йде енергія.
@@ -597,7 +601,8 @@ text{fill:${INK};text-anchor:middle;font-variant-numeric:tabular-nums}
 .flow{stroke:var(--c);stroke-width:5;stroke-dasharray:14 12;animation:run var(--t) linear infinite}
 .wire .base{stroke-width:7}.wire .flow{stroke-width:4.4}.ups .flow{stroke-width:6.5;stroke-linecap:round;stroke-dasharray:.1 26}
 .wire.rev .flow{animation-direction:reverse}@keyframes run{from{stroke-dashoffset:104.4}to{stroke-dashoffset:0}}
-.t{font-size:22px;font-weight:700;text-anchor:start}.heat{fill:#ffb02e;stroke:#fff4d6;stroke-width:2;opacity:0}.heat.on{opacity:1;animation:led2 1.6s ease-in-out infinite}
+.t{font-size:22px;font-weight:700;text-anchor:start}.heat{fill:#5f6b77;stroke:#0c1218;stroke-width:2;opacity:0}.heat.known{opacity:1}.heat.on{fill:#ffb02e;animation:led3 1.6s ease-in-out infinite}@keyframes led3{50%{fill:#6b4a12}}
+.fire{opacity:0;transition:opacity 1.6s;pointer-events:none}.fire.on{opacity:1}.fl{transform-box:fill-box;transform-origin:50% 100%;animation:fl .9s ease-in-out infinite alternate}.fl:nth-of-type(odd){animation-duration:.67s;animation-delay:-.4s}.glow{animation:gl 1.3s ease-in-out infinite alternate}@keyframes fl{from{transform:scale(1,.72) skewX(-5deg)}to{transform:scale(.92,1.06) skewX(6deg)}}@keyframes gl{from{opacity:.55}to{opacity:1}}
 .dim{opacity:0;transition:opacity 1.6s}.unlit .dim{opacity:1}[data-plate]{transition:opacity .6s}[data-plate].gone{opacity:0}
 .times{display:flex;gap:12px;padding:12px 10px 0}.times label{flex:1;font-size:14px;color:#c9d6e3}.times input{display:block;box-sizing:border-box;width:100%;min-height:44px;margin-top:4px;padding:6px 10px;border:0;border-radius:10px;background:#1d3046;color:#fff;font:inherit;font-size:18px;color-scheme:dark}
 .lamp{fill:#fff;opacity:0;transition:opacity 1.2s}.lamp.dark{opacity:1}
