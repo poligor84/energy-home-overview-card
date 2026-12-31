@@ -1,4 +1,4 @@
-# Два садові світильники на березі ставка й чотири низькі ліхтарики вздовж доріжки до будинку, такі самі, як намальовані на зображенні. lamps.py <вхід.jpg> <вихід.jpg>
+# Три садові світильники на березі ставка й чотири низькі ліхтарики вздовж доріжки до будинку, такі самі, як намальовані на зображенні. lamps.py <вхід.jpg> <вихід.jpg>
 import cv2,numpy as np,sys
 from PIL import Image,ImageDraw,ImageFilter
 im=Image.open(sys.argv[1]); q,sub=im.quantization,im.layer[0][1:3]; im=im.convert('RGB'); S=8
@@ -12,7 +12,9 @@ c=np.array(im).astype(np.float32); R=lambda u,v:cv2.remap(c,u.astype(np.float32)
 low=R(X,773-Y); left=R(2115-X,346.5+(Y-353)*.74); w=st(1102,1128,X+3*np.sin(Y*.9)); s=(left*(1-w)+low*w)*(.60+.40*st(352,364,Y))
 bk=st(-1.5,1.5,(X-1180)*.5-(Y-353)+1.6*np.sin(X*1.3)+np.sin(X*.55)); s=s*(1-bk)+R(X+34,Y)*bk   # берег праворуч сходить до води похило
 m=np.zeros(c.shape[:2],np.float32); m[353:386,1062:1222]=1; m=cv2.GaussianBlur(m,(0,0),1.1)[...,None]; im=Image.fromarray(np.clip(c*(1-m)+s*m,0,255).astype(np.uint8))
-for x,base,k in((283,571,.92),(637,523,.86),(1069,314,.27),(1043,322,.28),(1013,326.5,.29),(983,330.5,.30)):   # x, низ стовпчика, масштаб
+# світильник, обрізаний лівим краєм кадру, прибрано: його місце перенесено на берег
+c=np.array(im).astype(np.float32); s=np.roll(c,-15,1); m=np.zeros(c.shape[:2],np.float32); m[520:580,:12]=1; m=cv2.GaussianBlur(m,(0,0),1.2,borderType=cv2.BORDER_REPLICATE)[...,None]; im=Image.fromarray(np.clip(c*(1-m)+s*m,0,255).astype(np.uint8))
+for x,base,k in((123,592,.95),(411,552,.88),(666,520,.80),(1069,314,.27),(1043,322,.28),(1013,326.5,.29),(983,330.5,.30)):   # x, низ стовпчика, масштаб
     x0,y0,w,h=int(x)-24,int(base)-46,48,56; p=im.crop((x0,y0,x0+w,y0+h)); old=p.copy()
     sh=Image.new('L',p.size,0); ImageDraw.Draw(sh).ellipse((24-8*k,46-2.5*k,24+12*k,46+3*k),fill=120); p.paste((14,20,8),mask=sh.filter(ImageFilter.GaussianBlur(1.6)))
     L=Image.new('RGBA',(w*S,h*S),(0,0,0,0)); d=ImageDraw.Draw(L); P=lambda *a:[((24+u*k)*S,(46+v*k)*S) for u,v in a]
