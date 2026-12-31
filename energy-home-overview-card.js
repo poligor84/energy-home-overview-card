@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.7.2 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.7.3 — загальний дашборд енергосистеми для Home Assistant.
  * Фон — зображення автора репозиторію; обладнання — власний 3D-рендер (Blender). */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.7.2";
+const TAG = "energy-home-overview-card", VERSION = "0.7.3";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -384,7 +384,7 @@ class EnergyOverviewCard extends HTMLElement {
       <text class="lcd big" x="${MX}" y="327" data-m="p"></text><g data-zap class="zap" style="--mx:${MX}px"><path class="spark" d="M9 -37L-23 6H-4L-10 37L23 -8H4L16 -37z" fill="#ffd23c" stroke="#17251b" stroke-width="4" stroke-linejoin="round"/></g><text class="lcd dir" x="${MX}" y="352" data-m="dir"></text>
       ${[0, 1, 2].map(i => { const y = 384 + i * 45; return `<text class="lcd l" x="${m0 + 27}" y="${y}">L${i + 1}</text><text class="lcd u" x="${m0 + 55}" y="${y}" data-m="u${i}"></text><text class="lcd w" x="${m0 + 184}" y="${y}" data-m="w${i}"></text>
         <rect x="${m0 + 28}" y="${y + 8}" width="156" height="7" rx="3.5" fill="#17251b" opacity=".16" class="ph"/><rect data-m="b${i}" x="${m0 + 28}" y="${y + 8}" width="0" height="7" rx="3.5" fill="#17251b" class="ph"/>`; }).join("")}
-      <text class="lcd big1" x="${MX}" y="392" data-m="n1"></text><text class="lcd big2" x="${MX}" y="448" data-m="n2"></text>
+      <text class="lcd big1 arr" x="${MX}" y="345" data-m="arr"></text><text class="lcd big1" x="${MX}" y="422" data-m="n1"></text><text class="lcd big2" x="${MX}" y="478" data-m="n2"></text>
       <circle class="led" cx="${m0 + 30}" cy="545" r="6"/><text class="mt sm" x="${m0 + 43}" y="550" style="text-anchor:start" data-m="led"></text>
       <text class="mt sm" x="${MX}" y="571" data-m="imp"></text><text class="mt sm" x="${MX}" y="591" data-m="exp"></text>`);
     // Сцена з вимкненими лампами проявляється лише над приладами, які нічого не роблять.
@@ -420,7 +420,8 @@ class EnergyOverviewCard extends HTMLElement {
           ${[["heat_boiler_1", "Бойлер 1", 1306], ["heat_boiler_2", "Бойлер 2", 1404], ["heat_gas", "Газ", 1504]].map(([k, t, x]) => `<circle cx="${x}" cy="867" r="5" data-d="${k}"/><text class="s" x="${x + 10}" y="872" style="text-anchor:start">${t}</text>`).join("")}</g>`)
           + `<circle cx="952.4" cy="441" r="7.2" fill="${d ? "#8c846d" : "#dcdddd"}"/>` + [["heat_boiler_1", 952.4, 441.0], ["heat_boiler_2", 988.8, 441.4], ["heat_gas", 1034.4, 422.4]].map(([k, x, y]) => `<circle class="heat" cx="${x}" cy="${y}" r="5.5" data-lamp="${k}"/>`).join("") + `<g class="fire" data-fire><radialGradient id="fg"><stop offset="0" stop-color="#ff8a1e" stop-opacity=".7"/><stop offset="1" stop-color="#ff6a00" stop-opacity="0"/></radialGradient><path d="M1071.8 464.8H1091.8V477H1073.2z" fill="#3a0d02"/><path class="fl" d="M1074.8 476.5C1074.2 472.9 1077.0 472.1 1077.6 468.5C1078.6 471.7 1080.9999999999998 472.9 1080.3999999999999 476.5z" fill="#ff6a14"/><path class="fl" d="M1079.1999999999998 476.5C1078.6 471.8 1081.9 470.8 1082.6 466.1C1083.8 470.3 1086.6 471.8 1086.0 476.5z" fill="#ff7a18"/><path class="fl" d="M1084.8 476.5C1084.2 472.6 1087.2 471.8 1087.8 467.9C1088.8 471.3 1091.3999999999999 472.6 1090.8 476.5z" fill="#ff6a14"/><path class="fl" d="M1078.1 476.5C1077.5 474.1 1079.6 473.5 1080 471.1C1080.7 473.3 1082.5 474.1 1081.9 476.5z" fill="#ffd04a"/><path class="fl" d="M1083.4 476.5C1082.8000000000002 473.9 1085.0 473.3 1085.4 470.7C1086.1 473.0 1088.0 473.9 1087.4 476.5z" fill="#ffd95e"/><ellipse class="glow" cx="1082" cy="472" rx="21" ry="17" fill="url(#fg)"/></g>`}
         <g data-broken transform="translate(1529.4 345) scale(.46)"><path class="spark" d="M9 -37L-23 6H-4L-10 37L23 -8H4L16 -37z" fill="#ffd23c" stroke="#17251b" stroke-width="5" stroke-linejoin="round"/></g>
-        <g class="pill" transform="translate(-53 205)"><rect class="pb" x="1314" y="217" width="226" height="34" rx="17"/><circle data-g="dot" cx="1334" cy="234" r="6"/><text class="s" x="1437" y="240" data-g="txt"></text></g>
+        <g class="pill" transform="translate(-53 205)"><rect class="pb" x="1318" y="217" width="204" height="34" rx="17"/><circle data-g="dot" cx="1334" cy="234" r="6"/><text class="s" x="1430" y="240" data-g="txt"></text></g>
+        <g class="mob dev" data-dev="meter" aria-hidden="true"><g data-chip><rect class="chip" x="1281" y="716" width="177" height="54" rx="14"/><text class="mb dirm" x="1369.5" y="754" data-m="dirm"></text></g></g>
         <rect class="bar" x="-1200" y="-2" width="4000" height="96" fill="#0b1725" fill-opacity=".9"/>
         ${this.config.view_menu === false ? "<g>" : `<g class="dev" data-dev="view" role="button" tabindex="0" aria-label="Пора року й час доби"><rect class="hit focus" x="30" y="6" width="226" height="82" rx="10"/><path class="gear" d="M176 40h34M176 50h34M176 60h34"/><circle class="knob" cx="186" cy="40" r="4.5"/><circle class="knob" cx="201" cy="50" r="4.5"/><circle class="knob" cx="191" cy="60" r="4.5"/>`}<text class="clock" x="48" y="54" data-c="t"></text><text class="kn" x="48" y="80" style="text-anchor:start" data-c="d"></text></g>${kpi}
       </svg></div>
@@ -532,9 +533,10 @@ class EnergyOverviewCard extends HTMLElement {
 
     const lo = this.config.voltage_min ?? 207, hi = this.config.voltage_max ?? 253, peak = Math.max(500, ...m.phases.map(p => Math.abs(p ?? 0)));
     const dir = off ? "Мережі немає" : m.meter == null ? "немає даних" : m.meter > 4 ? "← З мережі" : m.meter < -4 ? "→ У мережу" : "Баланс";
-    q('[data-zap]').style.display = off ? "" : "none"; text('[data-m="p"]', off ? "" : pw(m.meter == null ? null : Math.abs(m.meter))); text('[data-m="dir"]', dir);
+    q('[data-zap]').style.display = off ? "" : "none"; text('[data-m="p"]', off ? "" : pw(m.meter == null ? null : Math.abs(m.meter))); text('[data-m="dir"]', dir); text('[data-m="dirm"]', dir.replace(/^[←→] /, "")); text('[data-m="arr"]', off ? "" : dir.match(/^[←→]/)?.[0] ?? "");
+    q("[data-chip]").style.display = off ? "none" : ""; q(".chip").style.fill = m.meter > 4 ? RED : m.meter < -4 ? GREEN : "#c9d6e3"; // телефон: напрям тим самим кольором, що й потік
     const [n1, n2] = pw(m.meter == null ? null : Math.abs(m.meter)).split(/ (?=\S+$)/); text('[data-m="n1"]', off ? "Мережі" : n1); text('[data-m="n2"]', off ? "немає" : n2 ?? "");
-    q('[data-m="n1"]').parentNode.classList.toggle("nogrid", off);
+    q('[data-m="n1"]').parentNode.classList.toggle("nogrid", off); q('[data-m="n1"]').classList.toggle("long", !off && n1.length > 4);
     m.phases.forEach((p, i) => {
       const v = m.volts[i], bad = v != null && (v < lo || v > hi);
       text(`[data-m="u${i}"]`, v == null ? "—" : `${nf(v, 0)} В`, bad ? "#b3140a" : null);
@@ -546,7 +548,7 @@ class EnergyOverviewCard extends HTMLElement {
     text('[data-m="imp"]', today("import_today") ? `← за день ${today("import_today")}` : ""); text('[data-m="exp"]', today("export_today") ? `→ за день ${today("export_today")}` : "");
     q('[data-g="dot"]').style.fill = { on:"#58e07c", off:"#ff5a4a", unknown:"#9aa7b5" }[m.grid];
     text('[data-g="txt"]', { on:`Мережа є${m.hz != null ? ` · ${nf(m.hz, 2)} Гц` : ""}`, off:"Відключення", unknown:"Стан невідомий" }[m.grid]);
-    q('[data-g="dot"]').setAttribute("cx", 1423 - (q('[data-g="txt"]').getComputedTextLength?.() || 0) / 2); // цятка й напис разом стоять по центру таблички
+    q('[data-g="dot"]').setAttribute("cx", 1416 - (q('[data-g="txt"]').getComputedTextLength?.() || 0) / 2); // цятка й напис разом стоять по центру таблички
 
     const K = [[pw(m.gen), m.gen > 5 ? GREEN : null], [T.home[0], null], [off ? "Відключена" : m.meter == null ? "—" : `${m.meter > 4 ? "← " : m.meter < -4 ? "→ " : ""}${pw(Math.abs(m.meter))}`, off ? RED : Math.abs(m.meter ?? 0) > 4 ? gridColor : null],
       [m.soc != null ? `${nf(m.soc, 0)} %` : m.bv != null ? `${nf(m.bv, 1)} В` : T.battery[0], batColor], [m.auto == null ? "—" : `${m.auto} %`, m.auto >= 80 ? GREEN : null]];
@@ -640,8 +642,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 :host([narrow]) .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px}
 :host([narrow]) .tiles p{grid-column:1/-1;margin:0}:host([narrow]) .tiles :is(button,p){background:#16263a;border-radius:12px;padding:12px;display:grid;gap:2px}.tiles span,.tiles small{font-size:14px;color:#c9d6e3}.tiles b{font-size:22px;font-variant-numeric:tabular-nums}
 :host([narrow]) .stage{max-height:none;aspect-ratio:1600/810}:host([narrow]) svg{height:auto;aspect-ratio:16/9;inset:auto 0 0}:host([narrow]) .tiles{line-height:1.25}
-:host([narrow]) svg :is(text:not(.big1,.big2),.plate,.gear,.knob,.bar,.ph,[data-d]){display:none}
-:host(:not([narrow])) :is(.big1,.big2){display:none}.pb{fill:#141f2a}.big1{font-size:74px;font-weight:800}.big2{font-size:50px;font-weight:700}.nogrid :is(.big1,.big2){font-size:42px;font-weight:800}.nogrid .big1{transform:translateY(50px)}.nogrid .big2{transform:translateY(38px)}
+:host([narrow]) svg :is(text:not(.big1,.big2,.mb),.plate,.gear,.knob,.bar,.ph,[data-d]){display:none}
+:host(:not([narrow])) :is(.big1,.big2,.mob){display:none}.dirm{font-size:34px;font-weight:700;fill:#0c1620}.arr{font-size:62px}.pb{fill:#141f2a}.big1{font-size:74px;font-weight:800}.big2{font-size:50px;font-weight:700}.big1.long{font-size:60px}.nogrid :is(.big1,.big2){font-size:42px;font-weight:800}.nogrid .big1:not(.arr){transform:translateY(20px)}.nogrid .big2{transform:translateY(8px)}
 :host([still]) *{animation:none!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 `;
 customElements.define(TAG, EnergyOverviewCard);
