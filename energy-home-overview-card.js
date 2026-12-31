@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.7.1 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.7.2 — загальний дашборд енергосистеми для Home Assistant.
  * Фон — зображення автора репозиторію; обладнання — власний 3D-рендер (Blender). */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.7.1";
+const TAG = "energy-home-overview-card", VERSION = "0.7.2";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -99,6 +99,12 @@ const F = {
   battery_discharge_today: ["Розряджено сьогодні", ["Deye Today Battery Discharge"]],
 
   msb_power: ["Потужність", ["Solar charging controller Живлення", "Solar charging controller Power"]],
+  msb_mode: ["Режим заряду", ["Solar charging controller Charge mode"]],
+  msb_solar_voltage: ["Напруга панелей", ["Solar charging controller Solar voltage"]],
+  msb_battery_voltage: ["Напруга акумулятора", ["Solar charging controller Battery voltage"]],
+  msb_current: ["Струм", ["Solar charging controller Струм", "Solar charging controller Current"]],
+  msb_temperature: ["Температура", ["Solar charging controller Температура", "Solar charging controller Temperature"]],
+  msb_total: ["Вироблено всього", ["Solar charging controller Енергія", "Solar charging controller Energy"]],
 
   home_power: ["Споживання (власний сенсор)", []],
   load_power: ["Споживання за даними Deye", ["Deye Load Power"]],
@@ -120,6 +126,8 @@ const F = {
   heat_battery: ["Батарея контролера Ionsot", ["Ionsot Батарея"]],
 };
 const keys = (...prefixes) => Object.keys(F).filter(k => prefixes.some(p => k.startsWith(p)));
+// Режими MakeSkyBlue, як їх називає Tuya Local: коротко для таблички й повністю для вікна показників.
+const MSB_MODE = { standby:["очікує", "очікування"], "constant current":["CC", "сталий струм (CC)"], "constant voltage":["CV", "стала напруга (CV)"], mppt:["MPPT", "MPPT"], "floating charge":["підтримка", "підтримувальний заряд"] };
 const DEV = {
   meter: ["Загальний лічильник", keys("meter_", "grid_", "import_", "export_")],
   solis: ["Solis S5-GC", keys("solis_")],
@@ -488,6 +496,10 @@ class EnergyOverviewCard extends HTMLElement {
     for (const id of ["solis", "micro", "fox", "msb"]) {
       const s = m.status[id]; if (!s) continue;
       T[id] = [s === "sleep" ? "0 Вт" : pw(m.src[id]), s === "gen" || s === "idle" ? today(`${id}_today`) ? `день ${today(`${id}_today`)}` : words[s] : words[s], s === "gen" ? GREEN : s === "lost" ? RED : null];
+      if (id === "msb" && s === "gen") {
+        const mode = MSB_MODE[String(this.st("msb_mode")?.state).toLowerCase()]?.[0], uv = this.num("msb_solar_voltage");
+        T.msb[1] = [mode, uv != null && `${nf(uv, uv < 100 ? 1 : 0)} В`].filter(Boolean).join(" · ") || T.msb[1];
+      }
     }
     T.deye = [pw(m.pv), off && m.ups > 4 ? `резерв ${pw(m.ups)}` : m.deyeBus == null ? "немає даних" : m.deyeBus < -4 ? `бере ${pw(-m.deyeBus)}` : m.deyeBus > 4 ? `у шину ${pw(m.deyeBus)}` : "очікує", m.pv > 5 ? GREEN : null];
     const batWord = m.batNet == null ? "немає даних" : m.batNet > 4 ? "розряд" : m.batNet < -4 ? "заряд" : "спокій", batColor = m.batNet > 4 ? AMBER : m.batNet < -4 ? GREEN : null;
@@ -569,7 +581,7 @@ class EnergyOverviewCard extends HTMLElement {
     for (const k of list) {
       const s = this.st(k); if (!s) { miss.push(F[k][0]); continue; }
       const u = s.attributes?.unit_of_measurement, dead = DEAD.includes(String(s.state).toLowerCase()), v = Number(s.state);
-      const val = dead ? "недоступно" : k === "grid_connected" ? (s.state === "on" ? "є" : "немає") : ["on", "off"].includes(s.state) ? (s.state === "on" ? "увімкнено" : "вимкнено") : Number.isFinite(v) ? `${v.toLocaleString("uk-UA", { maximumFractionDigits:2 })} ${UNIT[u] ?? u ?? ""}` : s.state;
+      const val = dead ? "недоступно" : k === "msb_mode" ? MSB_MODE[String(s.state).toLowerCase()]?.[1] ?? s.state : k === "grid_connected" ? (s.state === "on" ? "є" : "немає") : ["on", "off"].includes(s.state) ? (s.state === "on" ? "увімкнено" : "вимкнено") : Number.isFinite(v) ? `${v.toLocaleString("uk-UA", { maximumFractionDigits:2 })} ${UNIT[u] ?? u ?? ""}` : s.state;
       rows.push(`<button data-e="${esc(this.ids[k])}" class="${dead ? "dead" : ""}"><span>${esc(F[k][0])}</span><b>${esc(val)}</b></button>`);
     }
     if (this.open === "home" && this.m.own == null) rows.unshift(`<p class="calc"><span>Споживання за балансом</span><b>${esc(pw(this.m.home))}</b></p>`);
