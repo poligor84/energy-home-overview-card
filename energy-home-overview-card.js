@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.7.3 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.7.4 — загальний дашборд енергосистеми для Home Assistant.
  * Фон — зображення автора репозиторію; обладнання — власний 3D-рендер (Blender). */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.7.3";
+const TAG = "energy-home-overview-card", VERSION = "0.7.4";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -642,7 +642,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 :host([narrow]) .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px}
 :host([narrow]) .tiles p{grid-column:1/-1;margin:0}:host([narrow]) .tiles :is(button,p){background:#16263a;border-radius:12px;padding:12px;display:grid;gap:2px}.tiles span,.tiles small{font-size:14px;color:#c9d6e3}.tiles b{font-size:22px;font-variant-numeric:tabular-nums}
 :host([narrow]) .stage{max-height:none;aspect-ratio:1600/810}:host([narrow]) svg{height:auto;aspect-ratio:16/9;inset:auto 0 0}:host([narrow]) .tiles{line-height:1.25}
-:host([narrow]) svg :is(text:not(.big1,.big2,.mb),.plate,.gear,.knob,.bar,.ph,[data-d]){display:none}
+:host([narrow]) svg :is(text:not(.big1,.big2,.mb),.pill,.plate,.gear,.knob,.bar,.ph,[data-d]){display:none}
 :host(:not([narrow])) :is(.big1,.big2,.mob){display:none}.dirm{font-size:34px;font-weight:700;fill:#0c1620}.arr{font-size:62px}.pb{fill:#141f2a}.big1{font-size:74px;font-weight:800}.big2{font-size:50px;font-weight:700}.big1.long{font-size:60px}.nogrid :is(.big1,.big2){font-size:42px;font-weight:800}.nogrid .big1:not(.arr){transform:translateY(20px)}.nogrid .big2{transform:translateY(8px)}
 :host([still]) *{animation:none!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 `;
