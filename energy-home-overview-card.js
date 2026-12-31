@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.7.5 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.7.6 — загальний дашборд енергосистеми для Home Assistant.
  * Фон — зображення автора репозиторію; обладнання — власний 3D-рендер (Blender). */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.7.5";
+const TAG = "energy-home-overview-card", VERSION = "0.7.6";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -128,6 +128,15 @@ const F = {
 const keys = (...prefixes) => Object.keys(F).filter(k => prefixes.some(p => k.startsWith(p)));
 // Режими MakeSkyBlue, як їх називає Tuya Local: коротко для таблички й повністю для вікна показників.
 const MSB_MODE = { standby:["очікує", "очікування"], "constant current":["CC", "сталий струм (CC)"], "constant voltage":["CV", "стала напруга (CV)"], mppt:["MPPT", "MPPT"], "floating charge":["підтримка", "підтримувальний заряд"] };
+// Окремі батареї (JK BMS). Залишок = заряд × ємність, якщо немає власного сенсора залишку в кВт·год.
+// Ємність: число з налаштувань або А·год із BMS × номінальна напруга.
+const PACKS = [1, 2, 3, 4, 5, 6], PACK_V = 48;
+const jk = (x, end) => `sensor.jk_bms_bt_${x}_jk_bms_bt_${x}_${end}`, JK = ["li_on", "105", "10", "280"];
+for (const i of PACKS) {
+  F[`pack${i}_soc`] = [`Батарея ${i}: заряд, %`, [], [`sensor.bms_0${i}_true_soc`]];
+  F[`pack${i}_ah`] = [`Батарея ${i}: ємність, А·год`, [], JK[i - 1] ? [jk(JK[i - 1], "total_battery_capacity_setting")] : []];
+  F[`pack${i}_energy`] = [`Батарея ${i}: залишок, кВт·год`, []];
+}
 const DEV = {
   meter: ["Загальний лічильник", keys("meter_", "grid_", "import_", "export_")],
   solis: ["Solis S5-GC", keys("solis_")],
@@ -219,11 +228,15 @@ class EnergyOverviewCard extends HTMLElement {
           { name:"micro_on_gen_port", selector:{ boolean:{} } }, { name:"fox_on_gen_port", selector:{ boolean:{} } },
           { name:"voltage_min", selector:{ number:{ min:150, max:230, mode:"box" } } }, { name:"voltage_max", selector:{ number:{ min:230, max:290, mode:"box" } } },
         ], "mdi:tune"),
+        group("packs", "Окремі батареї", PACKS.flatMap(i => [
+          { name:`pack${i}_name`, selector:{ text:{} } }, { name:`pack${i}_soc`, selector:{ entity:{ domain:"sensor" } } },
+          { name:`pack${i}_capacity`, selector:{ number:{ min:0, max:200, step:.1, mode:"box", unit_of_measurement:"кВт·год" } } }, { name:`pack${i}_ah`, selector:{ entity:{ domain:"sensor" } } }, { name:`pack${i}_energy`, selector:{ entity:{ domain:"sensor" } } },
+        ]), "mdi:battery-high"),
         ...Object.entries(DEV).map(([id, [title, list]]) => group(`dev_${id}`, title, list.map(ent), icons[id])),
         { name:"loads", selector:{ entity:{ multiple:true } } },
       ],
-      computeLabel:s => labels[s.name] ?? F[s.name]?.[0] ?? s.title ?? s.name,
-      computeHelper:s => F[s.name] ? "Порожньо = знайти автоматично за назвою"
+      computeLabel:s => labels[s.name] ?? s.name.replace(/^pack(\d)_(name|capacity)$/, (_, i, k) => k === "name" ? `Батарея ${i}: назва` : `Батарея ${i}: повна ємність`).match(/^Батарея .*/)?.[0] ?? F[s.name]?.[0] ?? s.title ?? s.name,
+      computeHelper:s => /^pack/.test(s.name) ? ({ energy:"Необов’язково: без нього рахуємо заряд × ємність", soc:"Порожньо = знайти автоматично", ah:"Порожньо = знайти автоматично", capacity:`Порожньо = А·год із BMS × ${PACK_V} В` }[s.name.split("_")[1]] ?? "") : F[s.name] ? "Порожньо = знайти автоматично за назвою"
         : { day_start:"Порожньо = схід сонця в Києві", afternoon_start:"Порожньо = 12:00", evening_start:"Порожньо = захід сонця в Києві", night_start:"Порожньо = кінець сутінків у Києві", lights_off:"Порожньо = 23:00", lights_on:"Порожньо = 06:00", solid_temp:"Порожньо = 40 °C, датчик Т2 · ТВ котел", hide_idle:"Типово увімкнено; прилад і далі можна натиснути", view_menu:"Вибір у меню зберігається лише в цьому браузері" }[s.name],
     };
   }
@@ -569,6 +582,16 @@ class EnergyOverviewCard extends HTMLElement {
     this.drawer();
   }
 
+  // Заряд і залишок кожної батареї та разом; спільний відсоток зважений за ємністю.
+  packs() {
+    const list = PACKS.filter(i => this.ids[`pack${i}_soc`] || this.ids[`pack${i}_energy`]).map(i => {
+      const soc = this.num(`pack${i}_soc`), full = Number(this.config[`pack${i}_capacity`]) || (this.num(`pack${i}_ah`) ?? 0) * PACK_V / 1000 || null, e = this.num(`pack${i}_energy`), u = this.st(`pack${i}_energy`)?.attributes?.unit_of_measurement;
+      const left = e != null ? (u === "Wh" ? e / 1000 : e) : soc != null && full ? soc / 100 * full : null;
+      return { id:this.ids[`pack${i}_soc`] ?? this.ids[`pack${i}_energy`], name:this.config[`pack${i}_name`] || this.ids[`pack${i}_soc`]?.match(/^sensor\.bms_(\d+)_/)?.[1].replace(/^/, "BMS ") || `Батарея ${i}`, soc:soc ?? (left != null && full ? left / full * 100 : null), left, full };
+    });
+    const sum = list.filter(x => x.left != null), full = sum.every(x => x.full) ? sum.reduce((a, x) => a + x.full, 0) : null, left = sum.reduce((a, x) => a + x.left, 0);
+    return { list, total:sum.length ? { name:sum.length < list.length ? `Разом (${sum.length} з ${list.length})` : "Разом", soc:full ? left / full * 100 : null, left, full } : null };
+  }
   drawer() {
     const el = this.shadowRoot.querySelector(".drawer"); if (!el) return;
     el.hidden = !this.open; if (!this.open) { el.innerHTML = ""; el.dataset.id = ""; return; }
@@ -587,6 +610,10 @@ class EnergyOverviewCard extends HTMLElement {
       rows.push(`<button data-e="${esc(this.ids[k])}" class="${dead ? "dead" : ""}"><span>${esc(F[k][0])}</span><b>${esc(val)}</b></button>`);
     }
     if (this.open === "home" && this.m.own == null) rows.unshift(`<p class="calc"><span>Споживання за балансом</span><b>${esc(pw(this.m.home))}</b></p>`);
+    if (this.open === "battery") {
+      const { list:pl, total } = this.packs(), row = (x, tag, attr) => { const lvl = x.soc == null ? 0 : Math.max(0, Math.min(100, x.soc)); return `<${tag} class="pack${total === x ? " sum" : ""}${x.soc == null && x.left == null ? " dead" : ""}" ${attr}><span>${esc(x.name)}</span><b>${x.soc == null && x.left == null ? "недоступно" : [x.soc != null && `<i>${nf(x.soc, total === x ? 1 : 0)} %</i>`, x.left != null && `${nf(x.left, 1)}${x.full ? ` / ${nf(x.full, 1)}` : ""} кВт·год`].filter(Boolean).join("")}</b><em><u style="width:${lvl}%;background:${lvl < 20 ? RED : lvl < 40 ? AMBER : GREEN}"></u></em></${tag}>`; };
+      if (pl.length) rows.push(...pl.map(x => row(x, "button", `data-e="${esc(x.id ?? "")}"`)), ...(total && pl.length > 1 ? [row(total, "p", "")] : []));
+    }
     const old = el.dataset.id === this.open ? el.querySelector(".rows")?.scrollTop : 0, focus = this.shadowRoot.activeElement?.closest?.(".drawer") ? this.shadowRoot.activeElement.dataset : null;
     el.dataset.id = this.open;
     el.innerHTML = `<header><h2>${esc(title)}</h2><button data-close aria-label="Закрити">×</button></header><div class="rows">${rows.join("") || "<p>Жодного сенсора не знайдено.</p>"}
@@ -635,7 +662,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 .drawer[hidden]{display:none}.drawer header{display:flex;align-items:center;justify-content:space-between;padding:6px 6px 6px 18px}.drawer h2{font-size:20px;margin:0}
 .drawer header button{font-size:28px;width:44px;height:44px;text-align:center;line-height:1}.rows{overflow:auto;padding:0 8px 12px;overscroll-behavior:contain}
 .rows>button,.calc{width:100%;box-sizing:border-box;margin:0;display:flex;justify-content:space-between;gap:14px;padding:10px;font-size:15px;border-top:1px solid #ffffff1c}.rows>button:hover{background:#ffffff12}
-.rows b{white-space:nowrap;font-variant-numeric:tabular-nums}.dead b{color:#94a3b3;font-weight:400}.rows details,.rows>p:not(.calc){padding:12px 10px;font-size:14px;color:#c9d6e3;margin:0}summary{cursor:pointer}
+.rows>.pack{width:100%;box-sizing:border-box;margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 14px;padding:10px;font-size:15px;border-top:1px solid #ffffff1c;color:#fff}.pack i{font-style:normal;display:inline-block;min-width:52px;margin-right:14px;text-align:right}.pack em{grid-column:1/-1;height:5px;border-radius:3px;background:#ffffff1f;overflow:hidden}.pack u{display:block;height:100%;border-radius:3px}.rows>.sum{background:#ffffff0d;font-weight:700;border-bottom:1px solid #ffffff40}
+.rows b{white-space:nowrap;font-variant-numeric:tabular-nums}.dead b{color:#94a3b3;font-weight:400}.rows details,.rows>p:not(.calc,.pack){padding:12px 10px;font-size:14px;color:#c9d6e3;margin:0}summary{cursor:pointer}
 .gear{stroke:#9fb2c4;stroke-width:2.5;fill:none;stroke-linecap:round}.knob{fill:#e8eff6}.dev:hover>.focus,.dev:focus-visible>.focus{fill:#ffffff14}.dev:focus-visible>.focus{stroke:#fff;stroke-width:2}
 .drawer h3{font-size:15px;font-weight:500;color:#c9d6e3;margin:12px 10px 8px}.chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 10px}.chips button{min-height:44px;padding:8px 14px;border-radius:10px;background:#1d3046;font-size:16px}.chips [aria-pressed=true]{background:#ffbe45;color:#14202c;font-weight:600}
 :host([narrow]) .drawer{position:fixed;inset:auto 8px 8px 8px;width:auto;max-height:70dvh;z-index:9}
