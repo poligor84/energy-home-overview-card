@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.7.6 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.8.0 — загальний дашборд енергосистеми для Home Assistant.
  * Фон — зображення автора репозиторію; обладнання — власний 3D-рендер (Blender). */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.7.6";
+const TAG = "energy-home-overview-card", VERSION = "0.8.0";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
