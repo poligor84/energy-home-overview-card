@@ -1,6 +1,6 @@
 """Шар обладнання з рендера scene.py у файл картки: тінь на землі, трава або замет біля цоколя й ніжок лічильника.
 Запуск: python3 layer.py eq.png ../equip-winter-day.webp [winter]. Рендер off і wall вужчий (лише навіс), тут його доповнено до повного кадру."""
-import cv2,numpy as np,sys
+import cv2,numpy as np,os,sys
 src,dst=sys.argv[1:3]; WI=len(sys.argv)>3; DARK='evening' in dst or 'night' in dst; e=cv2.imread(src,-1).astype(np.float32); H=e.shape[0]; W=round(H*1600/630); k=W/1600
 if e.shape[1]<W: e=np.pad(e,((0,0),(0,W-e.shape[1]),(0,0)))
 a=e[...,3]/255; rgb=e[...,:3]; Y,X=np.mgrid[0:H,0:W].astype(np.float32); X/=k; Y=Y/k+270; r=np.random.RandomState(3)
@@ -13,7 +13,8 @@ w_=ss(0,1,(1240-X)/260); fade=np.where(d>0,1-w_*(1-np.clip(1-d/85,0,1)),1)*(.35 
 g=np.zeros((630+80,1600+80),np.uint8)   # тінь плавно зникає до країв відрендерених ділянок (regs у scene.py), інакше на землі видно їхні межі; край кадру не межа
 for x0,y0,x1,y1 in((0,290,870,725),(870,445,1225,665),(1225,440,1500,850),(1500,270,1600,850)): g[y0-270+40:y1-270+40,(x0+40 if x0 else 0):(x1+40 if x1<1600 else 1680)]=1
 g=cv2.distanceTransform(g,cv2.DIST_L2,5)[40:-40,40:-40]; fade=fade*cv2.resize(ss(1,46,g).astype(np.float32),(W,H),interpolation=cv2.INTER_LINEAR)
-a=a*(1-sh)+a*(.52 if not WI else .46)*fade*sh
+OFF=os.path.basename(dst).startswith('off-')   # off лежить поверх equip, де тінь уже є: вдруге її не накладаємо
+a=a*(1-sh)+a*(0 if OFF else .46 if WI else .52)*fade*sh
 SHC=np.array([96,60,34] if not DARK else [40,22,10],np.float32)
 if WI: rgb=rgb*(1-sh[...,None])+SHC*sh[...,None]   # на снігу тінь синя
 LEG=((1308,1328,846),(1408,1430,846))
@@ -22,7 +23,7 @@ if WI:   # замет: м'яка нерівна лінія, сніг фону з
     for x0,x1,yb in LEG: u=(X-(x0+x1)/2)/(x1-x0); m=np.maximum(m,ss(-.5,.5,Y-yb+5.5*np.exp(-(u/.75)**2)*(.9+.2*n1(X[0],3,5))[None])*(X>x0-2)*(X<x1+2))
     yi=np.clip(((low(x)+3.5-270)*k).astype(int),0,H-1); sa=(a*sh)[yi,np.arange(W)]; sa=cv2.GaussianBlur(sa[None].astype(np.float32),(0,0),3*k)[0]*(x<812)   # тінь цоколя лежить і на заметі
     rgb=rgb*(1-m[...,None])+SHC*m[...,None]; a=a*(1-m)+sa[None]*m
-    for x0,x1,yb in LEG:   # м'яка тінь у заметі під ніжкою
+    for x0,x1,yb in () if OFF else LEG:   # м'яка тінь у заметі під ніжкою
         g=.34*np.exp(-((X-(x0+x1)/2-5)/21)**2-((Y-yb+1)/4.2)**2); o_=a+g*(1-a); rgb=(rgb*a[...,None]+SHC*(g*(1-a))[...,None])/np.maximum(o_,1e-4)[...,None]; a=o_
 else:    # окремі вигнуті травинки, купками
     q=4 if k<2 else 2; B=np.zeros((H*q,W*q),np.uint8); P=lambda x,y:(x*k*q*16,(y-270)*k*q*16)
@@ -33,5 +34,5 @@ else:    # окремі вигнуті травинки, купками
     for x0,x1,yb in LEG:
         for i in range(46): blade(r.uniform(x0-1,x1+1),yb+1.5,r.uniform(2,10)*r.uniform(.5,1),r.uniform(.7,1.3),r.normal(0,.35))
     g=cv2.resize(B,(W,H),interpolation=cv2.INTER_AREA).astype(np.float32)/255; near=(X<812)|(X>1290); g=np.maximum(g*near,((d>.3)&(d<2.5)&(X<812))*1.); m=g*(1-sh); cs=.30*ss(9,0,np.abs(d+3))   # травинки в легкій тіні цоколя
-    rgb=rgb*(1-m[...,None]); a=a*(1-m)+cs*m*(X<812)
+    rgb=rgb*(1-m[...,None]); a=a*(1-m)+cs*m*(X<812)*(not OFF)
 out=np.dstack([rgb,np.clip(a,0,1)*255]).round().clip(0,255).astype(np.uint8); cv2.imwrite(dst,out,[cv2.IMWRITE_WEBP_QUALITY,86])
