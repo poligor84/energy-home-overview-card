@@ -1,11 +1,14 @@
 # Як зроблено сцени
 
-`source-summer-day.jpg` це готове зображення автора репозиторію (створене в Gemini, 1344×756). `upscale.py` відновлює в ньому деталі нейромережею Real-ESRGAN, результат і є `scene-summer-day.jpg`. Інші 15 фонів робить `grade.py`: маски неба, води, газону, дерев і будівель, перефарбування та світло. Контури рослин описано в `plants.py`. Навіс, прилади, лічильник і кабелі рендеряться в Blender окремим прозорим шаром. Потрібні Python і `pip install bpy pillow opencv-python torch spandrel`.
+`source-summer-day.jpg` це готове зображення автора репозиторію (створене в Gemini, 1344×756). `upscale.py` відновлює в ньому деталі нейромережею Real-ESRGAN, результат і є `scene-summer-day.jpg`. Інші 15 фонів робить `grade.py`: маски неба, води, газону, дерев і будівель, перефарбування та світло. Контури рослин описано в `plants.py`. Узимку літню землю, воду й кущі замінює 3D: `snowfield.py` рендерить замети, берег і лід під кутом знімка, `bush.py` вирощує кущі зі снігом на гілках, розстановка й контури ставка лежать у `winter.py`. Навіс, прилади, лічильник і кабелі рендеряться в Blender окремим прозорим шаром. Потрібні Python і `pip install bpy pillow opencv-python scipy scikit-image torch spandrel`.
 
 ```bash
 cd tools
 python3 nosun.py source-summer-day.jpg scene-night-base.png            # основа без сонця для вечора й ночі
 python3 upscale.py RealESRGAN_x4plus.pth                              # hi-sun.png, hi-night.png
+# зима: кущі й снігове поле рендеряться в Blender, результат лежить поруч із grade.py
+for a in "bare 21 14 800" "bare 22 19 1000" "bare 23 14 760" "bare 24 14 760" "twig 1 14 800" "twig 4 14 720" "leaf 2 14 800" "leaf 6 14 720" "leaf 12 19 1000" "fir 3 14 720" "reed 31 14 420" "reed 32 14 420" "grass 9 15 460"; do set -- $a; python3 bush.py $1 $2 $3 $1$2.npz $4 24; done
+python3 snowfield.py field.npy 2688 12 && SUN=0 python3 snowfield.py field-sky.npy 2688 8
 python3 grade.py winter-day autumn-day                                # денні фони; без аргументів усі
 python3 grade.py winter-evening winter-night                          # вечірні й нічні окремо
 python3 tex.py                                                        # текстури панелей
