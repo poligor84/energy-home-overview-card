@@ -42,7 +42,8 @@ hz=ss(238,205,Y); sky=ss(.56,.70,L)*hz; sky=np.maximum(sky,ss(.40,.5,I[...,2]-.1
 D_=cv2.cvtColor(cv2.imread('hi-sun.png'),cv2.COLOR_BGR2RGB).astype(np.float32)/255; V={k:plants.refine(D_,v,K) for k,v in plants.P.items()}
 con=V['conifer']; trees=np.clip(np.maximum.reduce([V[k] for k in('forest','birch','line','home','conifer')]),0,1); shr=V['shrub']
 hills=ss(262,235,Y)*(1-sky)*(1-trees)
-soft=1-hard; tree=np.clip(trees*(1-sky),0,1)*soft; shrub=np.clip(shr-trees,0,1)*soft*(1-water)
+TUFT=poly([(184,640),(188,690),(168,718),(92,760),(300,760),(300,640)],s=2.2)
+soft=1-hard; tree=np.clip(trees*(1-sky),0,1)*soft; shrub=np.clip(shr-trees,0,1)*soft*(1-water)*(1-TUFT)
 path=np.clip(ss(.0,.05,I[...,0]-I[...,1])*ss(.30,.42,L)*(1-sat>.55),0,1).astype(np.float32); path=G(path,1)*poly([(612,425),(630,398),(690,386),(690,398),(660,412),(690,432),(850,445),(850,455),(690,446),(625,440)],[(925,325),(985,320),(1040,303),(1070,305),(1060,316),(1000,328),(930,332)],[(1070,498),(1160,498),(1344,522),(1344,545),(1230,528),(1080,508)],[(985,382),(1050,378),(1055,388),(1040,396),(995,394)],s=2)*soft
 lawn=np.clip(1-sky-tree-shrub-water-path-hard,0,1)*ss(225,250,Y)
 Lb=G(L,14)
@@ -53,18 +54,37 @@ def hsv(img,dh=0,s=1,v=1):
     h=cv2.cvtColor(np.clip(img,0,1).astype(np.float32),cv2.COLOR_RGB2HSV); h[...,0]=(h[...,0]+dh)%360; h[...,1]=np.clip(h[...,1]*s,0,1); h[...,2]=np.clip(h[...,2]*v,0,1); return cv2.cvtColor(h,cv2.COLOR_HSV2RGB)
 def tint(img,c,m,k=1.): # перефарбувати, лишивши світлотінь
     l=lum(img)[...,None]; c=np.array(c,np.float32); t=l/(.3*c[0]+.59*c[1]+.11*c[2]+1e-3)*c; o_=np.maximum(t.max(-1,keepdims=True),1e-3); t=t*np.minimum(1,(.86+.14*np.tanh((o_-.86)/.14*(o_>.86)))/o_); return mixc(img,img*(1-k)+t*k,m)
+def runs(m,up):   # скільки пікселів маски підряд над точкою (або під нею); кущ, що виходить за край кадру, низу не має
+    o=np.zeros((H,W),np.float32); c=np.zeros(W,np.float32) if up else np.clip((105-X[0])*.55*K,0,1e4).astype(np.float32)
+    for y in(range(H) if up else range(H-1,-1,-1)): c=(c+1)*m[y]; o[y]=c
+    return o/K
+def winter_bush(a,M):
+    """Кущ під снігом: край іде за листям, основа потопає в заметі, зверху снігові шапки з об'ємом. Повертає колір і непрозорість."""
+    q=np.clip((Y-230)/500,0,1); M0=M; wx,wy=((nz(13,66,2)-.5)*12+(nz(4,67,2)-.5)*3)*q,((nz(15,68,2)-.5)*17+(nz(5,69,2)-.5)*4)*q; M=cv2.remap(M,((X+wx)*K).astype(np.float32),((Y+wy)*K).astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE); b=(M>.5).astype(np.uint8); GV=lambda v,s0,s1:G(v,s0)*(1-q)+G(v,s1)*q; D=cv2.distanceTransform(b,cv2.DIST_L2,5)/K; T=G(np.minimum(runs(b,True),60),3); B=G(np.minimum(runs(b,False),40),1.5)
+    tuf=nz(5,65,2)-.5; drift=(1.2+8*q)*(.3+1.6*ss(.30,.70,nz(30,61,2))); low=ss(.5,1.5,(B+(2+9*q)*tuf)/np.maximum(drift,.6))      # замет біля основи
+    Lf=G(L,.35); leaf=ss(.34,.20,Lf)+ss(.015,.05,G(L,1.6)-Lf); rim=1.2+3.6*q; al=M*low*np.clip(leaf*ss(.1,.6,D)+ss(rim*.45,rim*1.25,D),0,1)
+    # гілки: темні, припорошені інеєм
+    fine=G(L,.8)-G(L,4); w_=hsv(a,-14,.30,1.); g=w_*(np.maximum(L,.03)**-.28*.92)[...,None]*np.array([1.,1.,1.03])+np.array([.050,.058,.074]); fz=np.clip(.14+1.05*ss(-.015,.055,G(L,.45)-G(L,3.)),0,1); g=mixc(g,np.array([.84,.89,.97])*(.62+.75*G(L,.45)[...,None]),fz*.80)
+    # де лежить сніг: верхи кущів (світлі на знімку), верхній край, окремі грудки
+    mid=G(L,3.)-G(L,18); lump=nz(8,63,2)*(1-q)+nz(15,64,3)*q
+    c=GV(ss(.78,1.42,1.10*ss(-.04,.10,mid)+1.0*np.exp(-T/(2.5+7*q))+1.5*(lump-.5)+.45*ss(-.03,.07,GV(fine,.6,1.1))+.14),.7,1.3); c=np.maximum(c,ss(.15,.6,G(np.clip(M-M0,0,1),1.)))   # поза листям лише сніг
+    al=G(al*(1-c)+np.maximum(al,M*low*ss(rim*.1,rim*.55,G(D,.8)))*c,.4)
+    h=GV(c,1.,2.2)+.8*GV(c,2.4,5.); e=int(round(2.6*K)); emb=h-np.roll(np.roll(h,-e,0),-e//2,1); u=np.clip(.66+1.25*emb+.5*GV(fine,.8,1.2)*4*.25+.35*(G(L,9)-.25),0,1)[...,None]
+    sn=(np.array([.62,.71,.85])*(1-u)+np.array([.96,.975,1.])*u)*(.82+.20*ss(.04,.34,G(L,11)))[...,None]
+    return np.clip(mixc(g,sn,ss(.18,.80,c)*.95),0,1),np.clip(al,0,1)
 def season(s):
-    a=I.copy()
+    global WICE
+    a=I.copy(); q=np.clip((Y-230)/500,0,1); shC=shrub*ss(.5+1.5*q,2.5+5*q,G(np.minimum(runs((shrub>.5).astype(np.uint8),False),40),1))*np.clip(ss(.42,.26,G(L,1.5))+.35,0,1); tr_=1-poly(R(660,258,684,324),s=1.5)
     if s=='summer': return a
     if s=='autumn':
-        n=nz(46,7,3); n2=nz(70,11,2); m=tree*(1-.93*con)*np.clip(grn+.35,0,1)*(.25+.75*ss(.10,.22,G(L,5)))*(1-.6*ss(.45,.75,G(L,6)))
+        n=nz(46,7,3); n2=nz(70,11,2); m=tree*tr_*(1-.93*con)*np.clip(grn+.35,0,1)*(.25+.75*ss(.10,.22,G(L,5)))*(1-.6*ss(.45,.75,G(L,6)))
         g1=ss(.36,.44,n)
         for c,lo,hi in(((.70,.54,.21),.40,.50),((.64,.42,.18),.50,.58),((.52,.28,.15),.60,.68)): a=tint(a,c,m*ss(lo,hi,n)*.74)
         a=mixc(a,hsv(a,-14,.85,.98),m*(1-ss(.42,.5,n)))
         a=mixc(a,hsv(a,5,.80,.98),m*ss(.42,.55,n))
-        a=tint(a,(.80,.64,.20),V['birch']*soft*(1-sky)*ss(.02,.10,exg)*.9)
+        a=tint(a,(.80,.64,.20),V['birch']*tr_*soft*(1-sky)*ss(.02,.10,exg)*.9)
         a=mixc(a,hsv(a,-14,.70,.96),shrub*grn)
-        for c,lo,hi in(((.58,.44,.21),.40,.5),((.50,.27,.16),.55,.63)): a=tint(a,c,shrub*grn*ss(lo,hi,n2)*.7)
+        for c,lo,hi in(((.58,.44,.21),.40,.5),((.50,.27,.16),.55,.63)): a=tint(a,c,shC*grn*ss(lo,hi,n2)*.7)
         a=tint(a,(.50,.42,.24),fl*.8); a=mixc(a,a*.80,fl); a=mixc(a,hsv(a,-20,.72,.97),lawn*grn); a=tint(a,(.62,.56,.27),lawn*grn*.28); a=mixc(a,hsv(a,-26,.7,.95),water*grn)
         r=np.random.RandomState(4); lv=np.zeros((H,W,4),np.float32); col=[(.60,.38,.16),(.52,.27,.13),(.68,.53,.23),(.42,.28,.15)]
         for i in range(3200):
@@ -76,23 +96,19 @@ def season(s):
     if s=='spring':
         n=nz(48,21,3); m=tree*np.clip(grn+.2,0,1); a=mixc(a,hsv(a,-8,1.0,1.14),m); a=mixc(a,hsv(a,2,1.08,1.08),lawn*grn)
         hi=ss(-.02,.10,L-G(L,4))
-        b=shrub*ss(.46,.54,nz(40,5,2)); a=mixc(a,np.clip(np.array([1.,.72,.82])*(.45+1.2*L[...,None]),0,1),b*hi*.8)
-        r=np.random.RandomState(9); col=[(.98,.85,.1),(.96,.96,.94),(.75,.55,.95),(.98,.45,.4)]
-        for i in range(2600):
-            y=330+410*r.rand()**.6; x=r.rand()*W0; q=(y-230)/500; yy,xx=int(y*K)%H,int(x*K)%W
-            if lawn[yy,xx]*grn[yy,xx]<.6 or r.rand()>2.4*max(0,nz_f[yy,xx]-.42): continue
-            c=col[int(nz_c[yy,xx]*9)%4]; z=(.32+1.0*q)*r.uniform(.6,1.2); cv2.circle(a,(int(x*K*8),int(y*K*8)),int(z*K*8),tuple(float(v*(.6+.5*Lb[yy,xx]/.4)) for v in c),-1,cv2.LINE_AA,3)
+        b=shC*ss(.46,.54,nz(40,5,2)); a=mixc(a,np.clip(np.array([1.,.72,.82])*(.45+1.2*L[...,None]),0,1),b*hi*.8)
         return np.clip(a,0,1).astype(np.float32)
     # зима
-    wh=np.array([.95,.97,1.],np.float32); bl=np.array([.69,.78,.90],np.float32)
-    Ls=np.minimum(L,G(L,5)+.02); lw=G(Ls,7); det=np.clip(Ls-G(Ls,2.2),-.10,.05); sm=G(Ls,3)
+    sb=np.clip(shrub,0,1)*(1-poly(R(42,643,75,660),s=1.5))*(1-poly(R(972,398,1024,428),s=2)); bush,ba=winter_bush(a,sb); lawn_=np.clip(lawn+shrub*(1-ba),0,1)
+    near_=np.clip(G(shrub,9)*1.6,0,1); wh=np.array([.95,.97,1.],np.float32); bl=np.array([.69,.78,.90],np.float32)
+    Ls=np.minimum(L,G(L,5)+.02); Ln=G(Ls*lawn,16)/np.maximum(G(lawn,16),.02); Ls=Ls*(1-.75*near_)+np.maximum(Ls,Ln)*.75*near_; lw=G(Ls,7); det=np.clip(Ls-G(Ls,2.2),-.10,.05); sm=G(Ls,3)
     sn=.70+.95*(lw-.33); sn=np.where(sn>.72,.72+.20*np.tanh((sn-.72)/.30),sn)+.40*(sm-lw)+.38*det+.05*(nz(30,55,3)-.5); sn=np.clip(sn,.40,.99); snow=(bl+(wh-bl)*ss(.45,.85,sn)[...,None])*(.47+.58*sn[...,None])
-    a=mixc(a,snow,lawn)
+    a=mixc(a,snow,lawn_)
     # очерет і сухі стебла стирчать зі снігу
-    stem=np.clip(ss(.08,.20,G(L,2.5)-L),0,1)*ss(.03,.09,exg)*lawn*ss(470,520,Y)*wpol_n*(1-poly(R(60,590,450,692),R(445,535,590,580),R(770,490,895,520),R(240,560,335,590),R(380,540,455,568),s=5)); a=tint(a,(.55,.44,.28),stem*.75); a=mixc(a,np.array([.40,.32,.20])*(.6+L[...,None]),stem*.55)
+    stem=np.clip(ss(.08,.20,G(L,2.5)-L),0,1)*ss(.03,.09,exg)*lawn*(1-near_)*ss(470,520,Y)*wpol_n*(1-poly(R(60,590,450,692),R(445,535,590,580),R(770,490,895,520),R(240,560,335,590),R(380,540,455,568),s=5)); a=tint(a,(.55,.44,.28),stem*.75); a=mixc(a,np.array([.40,.32,.20])*(.6+L[...,None]),stem*.55)
     # дерева: гілля темне, на освітлених верхах сніг
     d=G(L,.9)-G(L,6); up=ss(-.03,.11,d)*ss(.02,.2,lw+.08); base=mixc(hsv(a,-12,.34,.88),hsv(a,18,.50,.82),con)*np.array([.98,1.,1.04])*.90+np.array([.022,.028,.036]); fr=np.clip((bl*.25+wh*.75)*(.62+.75*L[...,None]),0,1)
-    t=np.clip(tree+shrub,0,1); a=mixc(a,base,t); a=mixc(a,fr,t*np.clip(up*.70+.13-.09*con,0,1)); a=mixc(a,hsv(a,0,.4,1.03),hills); a=mixc(a,np.array([.80,.86,.94])*(.55+.7*L[...,None]),hills*.45)
+    t=np.clip(tree*(1-.0*con),0,1); a=mixc(a,base,t); a=mixc(a,fr,t*np.clip(up*.78+.20-.10*con,0,1)); a=mixc(a,hsv(a,0,.4,1.03),hills); a=mixc(a,np.array([.80,.86,.94])*(.55+.7*L[...,None]),hills*.45)
     # дахи
     roof=poly([(955,237),(1024,189),(1160,189),(1184,205),(1206,206),(1258,238),(1172,238),(1131,201),(1091,238)],[(1087,238),(1131,200),(1137,206),(1097,240)],[(1104,243),(1112,235),(1150,235),(1163,243)],[(1159,188.5),(1168,188.5),(1185,198),(1185,206)],[(1180,196),(1187,203),(1204,203),(1213,210),(1180,207)],s=.7)*(1-poly([(1027,198),(1085,198),(1095,223),(1035,224)],s=.6))*house
     hr=poly([(716,323),(780,252),(822,242),(941,325),(930,327),(822,253),(728,322)],s=.7)*(1-poly([(734,304),(740,290),(797,249),(812,250),(806,256)],s=.8))
@@ -100,14 +116,17 @@ def season(s):
     rs=np.clip(.78+.45*(L-G(L,6))+.35*(lw-.35),0,1)[...,None]*wh; a=mixc(a,rs,np.clip(roof*.94+hr*.95+cap*.95,0,1))
     # лід
     ic=G(L,5); st=cv2.GaussianBlur(L,(0,0),sigmaX=9*K,sigmaY=1.2*K); n=cv2.GaussianBlur(nz(26,31,3),(0,0),sigmaX=26*K,sigmaY=2.5*K); n=(n-n.mean())/n.std(); pat=.75*ss(-.2,1.6,n); ice=np.array([.58,.69,.78])*(.60+.75*st[...,None]); ice=ice*(1-.8*pat[...,None])+.8*pat[...,None]*np.array([.86,.91,.97])*(.72+.5*ic[...,None])
-    wa=np.clip(wpol*(1-hard),0,1)*(1-stem*.6); a=mixc(a,ice,wa*.96)
+    dx,dy=(nz(30,71,3)-.5)*9,(nz(22,72,3)-.5)*7; wp=cv2.remap(wpolW,((X+dx)*K).astype(np.float32),((Y+dy)*K).astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)   # берег нерівний, під снігом
+    wa=np.clip(wp*(1-hard),0,1)*(1-stem*.6); a=mixc(a,snow,np.clip(wpol*(1-hard)-wa,0,1)*(1-ba)); ice=ice*(1-.22*np.clip(np.roll(G(1-wp,2.2),int(3*K),0)*wa*1.5,0,1))[...,None]; a=mixc(a,ice,wa*.97); a=mixc(a,snow,poly([(955,535),(985,524),(1003,521),(1003,537),(975,541)],s=1.5)*(1-ba))
+    # м'яка тінь кущів на снігу, потім самі кущі
+    sd_=np.clip(G(np.roll(np.roll(ba,int(3*K),0),int(4*K),1),4.5)*1.1,0,1)*(1-ba)*np.clip(lawn_+wa*.6,0,1); a=a*(1-.22*sd_[...,None]*np.array([1.,.86,.62],np.float32)); a=mixc(a,bush,ba); t=np.clip(t+ba,0,1); WICE=np.clip(wa*(1-ba),0,1)
     a=mixc(a,np.array([.80,.83,.88])*(.55+.75*L[...,None]),path*.75); a=mixc(a,np.array([.74,.78,.84])*(.45+.9*L[...,None]),road*(.35+.35*ss(.45,.6,nz(50,3)))); a=mixc(a,np.array([.92,.94,.98])*(.6+.6*L[...,None]),br*ss(.22,.4,L)*.6)
     a=mixc(a,hsv(a,0,.55,1.02)*np.array([.98,1,1.03]),sky)
-    gl=ss(.0,.05,2*a[...,1]-a[...,0]-a[...,2])*(1-np.clip(hut+house,0,1)*(1-ss(.10,.16,exg)))*(1-pole)*(1-sky); a=mixc(a,hsv(a,0,.12,1.12)*np.array([.97,1.,1.04]),gl*(1-.75*t))   # жодної зелені під снігом
+    gl=ss(.0,.05,2*a[...,1]-a[...,0]-a[...,2])*(1-np.clip(hut+house,0,1)*(1-ss(.10,.16,exg)))*(1-poly(R(1293,411,1308,433),s=.5))*(1-sky); a=mixc(a,hsv(a,0,.12,1.12)*np.array([.97,1.,1.04]),gl*(1-.75*t))   # жодної зелені під снігом
     a=a*.96+.03
     return np.clip(a,0,1).astype(np.float32)
-nz_l=nz(90,2,3); nz_f=nz(60,6,3); nz_c=nz(45,8,1)
-wpol_n=np.clip(G(wpol,14)*2.2,0,1)
+nz_l=nz(90,2,3); 
+wpol_n=np.clip(G(wpol,14)*2.2,0,1); wpolW=np.clip(wpol+poly([(0,632),(90,640),(180,655),(262,672),(300,690),(285,694),(240,690),(190,690),(120,672),(0,668)],s=1.5),0,1)   # узимку ставок підходить під самий кущ
 # вікна: світиться лише скло, рами лишаються темними. Яскравість кожного вікна своя, найсвітліше біля лампи, штори видно з фото
 PANES=[(.80,993,256,[(983.8,990.0),(992.3,1000.2)],[(248.4,264.6),(267.2,283.2)]),(.92,1021,258,[(1012.3,1018.0),(1020.2,1028.2)],[(248.4,264.6),(267.2,283.2)]),(.62,1074,262,[(1070.0,1079.8)],[(248.6,264.6),(267.2,283.2)]),
        (1.0,1129,262,[(1115.7,1125.4),(1127.9,1136.6),(1139.0,1148.6)],[(251.4,266.0),(269.2,284.0)]),(.55,1181,260,[(1174.7,1184.4),(1186.9,1196.0)],[(248.9,263.5),(266.2,279.8)])]
@@ -137,7 +156,7 @@ def night_light(b,a,k):
     for x,y0,y1,p in((1130,352,415,.55*HOME),(1020,350,368,.4*HOME),(1146,440,476,.5),(842,480,530,.5),(790,500,560,.35),(123,606,652,.5),(411,570,618,.5),(666,532,577,.45)): rf+=p*np.exp(-((X-x)/9)**2)*ss(y0-4,y0+10,Y)*ss(y1+12,y1-14,Y)
     return b+(rf*wpol*(1-hard)*(.35+.9*rip))[...,None]*warm*k*.8
 def tod(a,t,s):
-    wi=s=='winter'
+    wi=s=='winter'; wat=WICE if wi else water; Lr=G(a@np.array([.3,.59,.11],np.float32),.8)*.5 if wi else L
     if t=='day': return a
     if t=='afternoon':
         b=a*(np.array([1.06,.98,.84]) if not wi else np.array([1.0,.93,.86])); g=(.75 if wi else 1)*np.exp(-((X-185)/620)**2-((Y-150)/330)**2); b=1-(1-np.clip(b,0,1))*(1-g[...,None]*np.array([.26,.14,.045])); b=np.clip(b,0,1); b=mixc(b,b*(.80+.32*b),np.ones_like(L)); sk=np.array([1.04,.88,.73])*(.35+.72*L[...,None]); return np.clip(mixc(b,sk*.5+b*.5,sky*.6),0,1)
@@ -146,7 +165,7 @@ def tod(a,t,s):
     if t=='evening':
         gr=hsv(f,0,.80); b=gr*np.array([.56,.56,.66])*(.80 if not wi else .88); top=np.array([.17,.24,.40]); mid=np.array([.50,.47,.56]); bot=np.array([.96,.66,.43])
         sk=np.where(u<.55,top+(mid-top)*(u/.55),mid+(bot-mid)*((u-.55)/.45)); gl=np.exp(-((X-185)/330)**2-((Y-165)/90)**2)[...,None]; sk=sk*(1+cl[...,None]*1.3)+gl*np.array([.16,.08,.01])+np.clip(cl,0,1)[...,None]*u*np.array([.35,.12,.02]); b=mixc(b,sk,sky); b=mixc(b,b*np.array([1.12,.96,.97]),hills*.6)
-        rfl=np.array([.50,.46,.54])*(.45+1.1*L[...,None]); b=mixc(b,rfl,water*(.38 if not wi else .25)); b=b+(np.exp(-((X-185)/420)**2-((Y-200)/90)**2)*(1-sky)*.10)[...,None]*np.array([1.,.5,.3]); k=.75
+        rfl=np.array([.50,.46,.54] if not wi else [.37,.45,.62])*(.45+1.1*Lr[...,None]); b=mixc(b,rfl,wat*(.38 if not wi else .45)); b=b+(np.exp(-((X-185)/420)**2-((Y-200)/90)**2)*(1-sky)*.10)[...,None]*np.array([1.,.5,.3]); k=.75
     else:
         gr=hsv(f,0,.55); b=gr*np.array([.26,.36,.56])*(1.25 if not wi else 1.0); sk=np.array([.016,.035,.10])+(np.array([.075,.135,.27])-np.array([.016,.035,.10]))*u; sk=sk*(1+cl[...,None]*2.2)+np.clip(cl,0,1)[...,None]*np.array([.05,.07,.11])
         r=np.random.RandomState(12); st=np.zeros((H,W),np.float32)
@@ -154,10 +173,11 @@ def tod(a,t,s):
         sk=sk+(st*ss(.10,-.02,cl))[...,None]*np.array([.85,.92,1.])
         mx,my=300,122; dm=np.hypot(X-mx,Y-my); disc=ss(13.6,12.6,dm); tx=.80+.30*(nz(9,41,3)-.5)*2; moon=disc[...,None]*np.array([.98,.97,.90])*tx[...,None]; sk=mixc(sk,moon,disc)+(np.exp(-(dm/34)**1.2)*.30*(1-disc))[...,None]*np.array([.6,.75,1.])
         b=mixc(b,sk,sky); b=mixc(b,b*.6+np.array([.03,.055,.11])*.55,hills*.7)
-        rip=ss(.40,.62,wav(3,9,.9)*6-2.5); ms=np.exp(-((X-330)/(16+.10*np.maximum(Y-560,0)))**2)*ss(575,600,Y)*(.18+.95*rip); b=b+(ms*water*(.55 if not wi else .3))[...,None]*np.array([.75,.86,1.]); k=1.
+        rip=ss(.40,.62,wav(3,9,.9)*6-2.5); ms=np.exp(-((X-330)/(16+.10*np.maximum(Y-560,0)))**2)*ss(575,600,Y)*(.18+.95*rip); b=b+(ms*wat*(.55 if not wi else .3))[...,None]*np.array([.75,.86,1.]); k=1.
     return np.clip(night_light(b,a,k),0,1)
 if __name__=='__main__':
     ks=sys.argv[1:] or [f'{s}-{t}' for s in('winter','spring','summer','autumn') for t in('day','afternoon')]; S={}
+    if len({k.split('-')[1] in('evening','night') for k in ks})>1: sys.exit('денні й темні сцени беруть різну основу: запускайте їх окремими командами')
     save=lambda n,o:cv2.imwrite(n+'.png',cv2.cvtColor((np.clip(o,0,1)*255+np.random.RandomState(0).rand(*o.shape[:2],1)*.9).astype(np.uint8),cv2.COLOR_RGB2BGR))
     for k in ks:
         s,t=k.split('-'); S.setdefault(s,season(s)); HOME=1.; o=tod(S[s],t,s); save(k,o)
