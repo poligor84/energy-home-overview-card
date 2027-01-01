@@ -1,7 +1,7 @@
 """Засніжена земля й замерзлий ставок для зимових фонів: 3D-сцена під кутом вихідного знімка. Замети пологі, тіні дерев довгі від низького сонця.
-Запуск: python3 snowfield.py field.npy [ширина] [семпли]; для вечора й ночі ще раз без сонця: SUN=0 python3 snowfield.py field-sky.npy. Результат: RGB у лінійному світлі, 1 — освітлений рівний сніг."""
+Запуск: python3 snowfield.py field.npy [ширина] [семпли]; для вечора й ночі ще раз без сонця: SUN=0 python3 snowfield.py field-sky.npy, і саме лише світло ліхтарів: LAMPS=1 python3 snowfield.py field-lamp.npy. Результат: RGB у лінійному світлі, 1 — освітлений рівний сніг."""
 import sys,os,math,numpy as np,bpy,mathutils
-sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from winter import POND,CAM,BANK
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from winter import POND,CAM,BANK,LAMPS,DRIFT
 out=sys.argv[1]; PX=int(sys.argv[2]) if len(sys.argv)>2 else 2688; SPP=int(sys.argv[3]) if len(sys.argv)>3 else 24
 bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene; f,hor,cam=CAM['f'],CAM['hor'],CAM['h']; R=np.random.RandomState(4)
 ss=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
@@ -23,6 +23,11 @@ mound=lambda k,a,lo,hi,dx=0: a*ss(lo,hi,perlin(X*k+dx+.22*perlin(X*k*1.7,Y*k*1.7
 many=.35+.65*ss(-.25,.25,perlin(X*.16+9,Y*.16)); H_=mound(.80,.185,-.02,.60)+mound(1.55,.088,-.02,.60,5)+mound(3.1,.020,-.1,.6,11)
 Z+=H_*many*ss(.05,.9,D)+.006*perlin(X*7.5,Y*7.1)*np.clip(22/Y,0,1)
 Z+=-BANK*(1-ss(-.05,.95,D)**.75)-.25*ss(.05,-.5,D)
+# ліхтарі: точка на землі, яку видно в кадрі під стовпчиком, і замет навколо неї
+def spot(x,y): px=672+X/Y*f; py=hor+(cam-Z)/Y*f; q=np.hypot(px-x,py-y)+(Y-Y.min())*.004; return np.unravel_index(q.argmin(),q.shape)
+LP=[]
+for x,y,h in LAMPS:
+    i,j=spot(x,y+h); x0,y0=X[i,j],Y[i,j]; r=np.hypot(X-x0,(Y-y0)*.9); a=np.arctan2(Y-y0,X-x0); z0=Z[i,j]; Z+=DRIFT*np.exp(-(r/(.17+.03*np.sin(a*3+x)))**2)*(1+.25*perlin(X*9,Y*9)); LP.append((x0,y0,z0+h*y0/f))
 def add(n,V,F,m,smooth=True,cam_=True):
     M=bpy.data.meshes.new(n); M.from_pydata(V.tolist(),[],F.tolist()); M.polygons.foreach_set('use_smooth',[smooth]*len(M.polygons)); M.materials.append(m); o=bpy.data.objects.new(n,M); sc.collection.objects.link(o); o.visible_camera=cam_; return o
 def mat(n,c,r): m=bpy.data.materials.new(n); m.use_nodes=True; b=m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value=(*c,1); b.inputs['Roughness'].default_value=r; return m,m.node_tree,b
@@ -48,9 +53,13 @@ def tree(x,y,h,w,con):
     k=8; q=np.arange(k)*2*math.pi/k; rt=.013*h; V=np.concatenate([np.stack([x+rt*np.cos(q),y+rt*np.sin(q),q*0-.3],1),np.stack([x+rt*.3*np.cos(q),y+rt*.3*np.sin(q),q*0+h*.95],1)]); add('k',V,np.array([(i,(i+1)%k,k+(i+1)%k,k+i) for i in range(k)]),bark,True,False)
 for x,y,h,w,c in((-12.2,17,8,1.7,0),(-15,22.5,9,1.5,1),(-17,27,9,2.3,0),(-19,34,10,2.4,0),(-17,39,11,1.9,1),(-14.5,43,10,2.2,0),(-8.5,48,8,2.0,0),(1.9,47,8,1.7,0),(-8.4,10.5,5,1.2,0)): tree(x,y,h,w,c)
 for i in range(46): x=R.uniform(-60,60); tree(x,R.uniform(92,112),R.uniform(7,12),R.uniform(1.8,3.2),int(R.rand()<.5))
+LM=os.environ.get('LAMPS')=='1'
 # світло: низьке тепле сонце позаду ліворуч, блакитне небо
-E_,az,el=8.2,math.radians(144),math.radians(17); L=bpy.data.lights.new('s','SUN'); L.energy=E_*float(os.environ.get('SUN','1')); L.angle=.016; L.color=(1.,.88,.70); lo=bpy.data.objects.new('s',L); sc.collection.objects.link(lo); lo.rotation_euler=mathutils.Vector((math.cos(az)*math.cos(el),math.sin(az)*math.cos(el),math.sin(el))).to_track_quat('Z','Y').to_euler()
-w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; nt=w.node_tree; bg=nt.nodes['Background']; tc=nt.nodes.new('ShaderNodeTexCoord'); sp=nt.nodes.new('ShaderNodeSeparateXYZ'); cr=nt.nodes.new('ShaderNodeValToRGB'); cr.color_ramp.elements[0].position=.0; cr.color_ramp.elements[0].color=(.58,.76,.90,1); cr.color_ramp.elements[1].position=.55; cr.color_ramp.elements[1].color=(.27,.54,.90,1); nt.links.new(tc.outputs['Generated'],sp.inputs[0]); nt.links.new(sp.outputs[2],cr.inputs[0]); nt.links.new(cr.outputs[0],bg.inputs[0]); bg.inputs[1].default_value=.80
+E_,az,el=8.2,math.radians(144),math.radians(17); L=bpy.data.lights.new('s','SUN'); L.energy=0 if LM else E_*float(os.environ.get('SUN','1')); L.angle=.016; L.color=(1.,.88,.70); lo=bpy.data.objects.new('s',L); sc.collection.objects.link(lo); lo.rotation_euler=mathutils.Vector((math.cos(az)*math.cos(el),math.sin(az)*math.cos(el),math.sin(el))).to_track_quat('Z','Y').to_euler()
+w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; nt=w.node_tree; bg=nt.nodes['Background']; tc=nt.nodes.new('ShaderNodeTexCoord'); sp=nt.nodes.new('ShaderNodeSeparateXYZ'); cr=nt.nodes.new('ShaderNodeValToRGB'); cr.color_ramp.elements[0].position=.0; cr.color_ramp.elements[0].color=(.58,.76,.90,1); cr.color_ramp.elements[1].position=.55; cr.color_ramp.elements[1].color=(.27,.54,.90,1); nt.links.new(tc.outputs['Generated'],sp.inputs[0]); nt.links.new(sp.outputs[2],cr.inputs[0]); nt.links.new(cr.outputs[0],bg.inputs[0]); bg.inputs[1].default_value=0 if LM else .80
+if LM:   # плафон світить убік і вниз, кришка затуляє небо
+    for x0,y0,z0 in LP:
+        p=bpy.data.lights.new('p','POINT'); p.energy=6.5; p.shadow_soft_size=.035; o=bpy.data.objects.new('p',p); sc.collection.objects.link(o); o.location=(x0,y0,z0)
 c=bpy.data.cameras.new('c'); c.sensor_width=36; c.lens=36*f/1344; c.shift_y=-(378-hor)/1344; co=bpy.data.objects.new('c',c); sc.collection.objects.link(co); sc.camera=co; co.location=(0,0,cam); co.rotation_euler=(math.pi/2,0,0)
 sc.render.engine='CYCLES'; cy=sc.cycles; cy.samples=SPP; cy.use_denoising=True; cy.max_bounces=4; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.03; sc.view_settings.view_transform='Raw'; sc.render.resolution_x=PX; sc.render.resolution_y=PX*756//1344; sc.render.threads_mode='FIXED'; sc.render.threads=int(os.environ.get('THREADS','4'))
 sc.render.image_settings.file_format='OPEN_EXR'; sc.render.image_settings.color_depth='32'; sc.render.filepath=out+'.exr'; bpy.ops.render.render(write_still=True)
