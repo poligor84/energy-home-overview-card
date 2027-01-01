@@ -15,7 +15,21 @@ def K(y): return (D+y)/D/100
 GZ=Z(690)
 # ---------- матеріали ----------
 MATS={}
-def mat(name,col=(.8,.8,.8),rough=.5,metal=0,emit=0,noise_=None,bump=0,bscale=20,coat=0):
+def fine(m,sc,amt,bump=.3,dist=.004,pore=0):
+    """Дрібна фактура: зерно кольору й рельєфу розміром 1/sc м, pore додає темні пори."""
+    N=m.node_tree.nodes; Lk=m.node_tree.links; b=N['Principled BSDF']; g=N.new('ShaderNodeNewGeometry'); t=N.new('ShaderNodeTexNoise'); t.inputs['Scale'].default_value=sc; t.inputs['Detail'].default_value=5; t.inputs['Roughness'].default_value=.7; Lk.new(g.outputs['Position'],t.inputs['Vector'])
+    q=N.new('ShaderNodeMapRange'); q.inputs['From Min'].default_value=.3; q.inputs['From Max'].default_value=.7; q.inputs['To Min'].default_value=1-amt; q.inputs['To Max'].default_value=1+amt*.6; Lk.new(t.outputs['Fac'],q.inputs['Value']); f=q.outputs[0]; h=t.outputs['Fac']
+    if pore:
+        v=N.new('ShaderNodeTexVoronoi'); v.inputs['Scale'].default_value=sc*.34; Lk.new(g.outputs['Position'],v.inputs['Vector']); w=N.new('ShaderNodeMapRange'); w.inputs['From Min'].default_value=.10; w.inputs['From Max'].default_value=.20; w.inputs['To Min'].default_value=1-pore; Lk.new(v.outputs['Distance'],w.inputs['Value'])
+        k=N.new('ShaderNodeMath'); k.operation='MULTIPLY'; Lk.new(f,k.inputs[0]); Lk.new(w.outputs[0],k.inputs[1]); f=k.outputs[0]; k2=N.new('ShaderNodeMath'); k2.operation='MULTIPLY'; Lk.new(h,k2.inputs[0]); Lk.new(w.outputs[0],k2.inputs[1]); h=k2.outputs[0]
+    x=N.new('ShaderNodeMix'); x.data_type='RGBA'; x.blend_type='MULTIPLY'; x.inputs[0].default_value=1; c=b.inputs['Base Color']
+    if c.links: Lk.new(c.links[0].from_socket,x.inputs[6])
+    else: x.inputs[6].default_value=c.default_value
+    Lk.new(f,x.inputs[7]); Lk.new(x.outputs[2],c)
+    bp=N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=bump; bp.inputs['Distance'].default_value=dist; Lk.new(h,bp.inputs['Height'])
+    if b.inputs['Normal'].links: Lk.new(b.inputs['Normal'].links[0].from_socket,bp.inputs['Normal'])
+    Lk.new(bp.outputs[0],b.inputs['Normal'])
+def mat(name,col=(.8,.8,.8),rough=.5,metal=0,emit=0,noise_=None,bump=0,bscale=20,coat=0,grain=None):
     if name in MATS: return MATS[name]
     m=bpy.data.materials.new(name); m.use_nodes=True; N=m.node_tree.nodes; Lk=m.node_tree.links; b=N['Principled BSDF']
     b.inputs['Base Color'].default_value=(*col,1); b.inputs['Roughness'].default_value=rough; b.inputs['Metallic'].default_value=metal; b.inputs['Coat Weight'].default_value=coat
@@ -27,6 +41,7 @@ def mat(name,col=(.8,.8,.8),rough=.5,metal=0,emit=0,noise_=None,bump=0,bscale=20
             r.color_ramp.elements[0].color=(*noise_,1); r.color_ramp.elements[1].color=(*col,1); Lk.new(t.outputs['Fac'],r.inputs[0]); Lk.new(r.outputs[0],b.inputs['Base Color'])
         if bump:
             bp=N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=bump; bp.inputs['Distance'].default_value=.03; Lk.new(t.outputs['Fac'],bp.inputs['Height']); Lk.new(bp.outputs[0],b.inputs['Normal'])
+    if grain: fine(m,*grain)
     MATS[name]=m; return m
 def imgmat(name,f,rough=.13):
     if name in MATS: return MATS[name]
@@ -35,12 +50,13 @@ def brick(name,c1,c2,mortar,sc=3.2,axis='XZ'):
     if name in MATS: return MATS[name]
     m=mat(name,rough=.85); N=m.node_tree.nodes; Lk=m.node_tree.links; b=N['Principled BSDF']
     g=N.new('ShaderNodeNewGeometry'); s=N.new('ShaderNodeSeparateXYZ'); c=N.new('ShaderNodeCombineXYZ'); Lk.new(g.outputs['Position'],s.inputs[0]); Lk.new(s.outputs[axis[0]],c.inputs[0]); Lk.new(s.outputs[axis[1]],c.inputs[1])
-    t=N.new('ShaderNodeTexBrick'); t.inputs['Scale'].default_value=sc; t.inputs['Mortar Size'].default_value=.014; t.inputs['Mortar Smooth'].default_value=.3; t.inputs['Bias'].default_value=0
+    t=N.new('ShaderNodeTexBrick'); t.inputs['Scale'].default_value=sc; t.inputs['Mortar Size'].default_value=.013; t.inputs['Mortar Smooth'].default_value=.12; t.inputs['Bias'].default_value=0
     for k,v in(('Color1',c1),('Color2',c2),('Mortar',mortar)): t.inputs[k].default_value=(*v,1)
-    Lk.new(c.outputs[0],t.inputs['Vector']); n=N.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=9; n.inputs['Detail'].default_value=9; Lk.new(g.outputs['Position'],n.inputs['Vector'])
+    wn=N.new('ShaderNodeTexNoise'); wn.inputs['Scale'].default_value=26; wn.inputs['Detail'].default_value=3; Lk.new(g.outputs['Position'],wn.inputs['Vector']); wa=N.new('ShaderNodeVectorMath'); wa.operation='MULTIPLY_ADD'; wa.inputs[1].default_value=(.016,.016,0); wa.inputs[2].default_value=(-.008,-.008,0); Lk.new(wn.outputs['Color'],wa.inputs[0]); wb=N.new('ShaderNodeVectorMath'); Lk.new(c.outputs[0],wb.inputs[0]); Lk.new(wa.outputs[0],wb.inputs[1])
+    Lk.new(wb.outputs[0],t.inputs['Vector']); n=N.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=9; n.inputs['Detail'].default_value=5; Lk.new(g.outputs['Position'],n.inputs['Vector'])
     mx=N.new('ShaderNodeMix'); mx.data_type='RGBA'; mx.blend_type='MULTIPLY'; mx.inputs[0].default_value=.55; r=N.new('ShaderNodeValToRGB'); r.color_ramp.elements[0].color=(.42,.4,.38,1); r.color_ramp.elements[0].position=.3; r.color_ramp.elements[1].position=.62; Lk.new(n.outputs['Fac'],r.inputs[0]); Lk.new(t.outputs['Color'],mx.inputs[6]); Lk.new(r.outputs[0],mx.inputs[7]); Lk.new(mx.outputs[2],b.inputs['Base Color'])
     ad=N.new('ShaderNodeMath'); ad.operation='MULTIPLY_ADD'; ad.inputs[1].default_value=-1; Lk.new(t.outputs['Fac'],ad.inputs[0]); mu=N.new('ShaderNodeMath'); mu.operation='MULTIPLY'; mu.inputs[1].default_value=.5; Lk.new(n.outputs['Fac'],mu.inputs[0]); Lk.new(mu.outputs[0],ad.inputs[2])
-    bp=N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=.75; bp.inputs['Distance'].default_value=.025; Lk.new(ad.outputs[0],bp.inputs['Height']); Lk.new(bp.outputs[0],b.inputs['Normal']); return m
+    bp=N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=.75; bp.inputs['Distance'].default_value=.025; Lk.new(ad.outputs[0],bp.inputs['Height']); Lk.new(bp.outputs[0],b.inputs['Normal']); fine(m,95,.24,.55,.006,.3); return m
 # ---------- примітиви ----------
 def obj(name,me,m=None):
     o=bpy.data.objects.new(name,me); C.objects.link(o)
@@ -82,20 +98,20 @@ def light(kind,loc,e,col=(1,1,1),size=.3,rot=(0,0,0),sy=None):
     else: l.shadow_soft_size=size
     o=bpy.data.objects.new('l',l); C.objects.link(o); o.location=loc; o.rotation_euler=rot; return o
 fb=lambda x,y,z=0,o=5: noise.fractal(Vector((x,y,z)),.9,2.1,o)
-snowm=mat('snow',(.86,.9,.97),.55,noise_=(.72,.79,.92),bump=.35,bscale=14); snowm.node_tree.nodes['Principled BSDF'].inputs['Subsurface Weight'].default_value=.15
+snowm=mat('snow',(.86,.9,.97),.55,noise_=(.72,.79,.92),bump=.35,bscale=14); snowm.node_tree.nodes['Principled BSDF'].inputs['Subsurface Weight'].default_value=0; fine(snowm,70,.05,.55,.007)
 def snowcap(x0,x1,y0,y1,z,h,seed=0,nx=None,slope=0):
-    nx=nx or max(8,int((x1-x0)*26)); ny=max(6,int((y1-y0)*22)); v=[]; f=[]
+    nx=nx or max(8,int((x1-x0)*(44 if x1-x0<4 else 52))); ny=max(6,int((y1-y0)*34)); v=[]; f=[]
     for j in range(ny+1):
         for i in range(nx+1):
-            u,w=i/nx,j/ny; x=x0+(x1-x0)*u; y=y0+(y1-y0)*w; e=min(1,min(u,1-u)*nx/4)**.5*min(1,min(w,1-w)*ny/2.2)**.5
-            zz=z+h*e*(.85+.45*fb(x*1.7+seed,y*1.7,seed,4)); ov=.02*fb(x*4,seed,3)
+            u,w=i/nx,j/ny; x=x0+(x1-x0)*u; y=y0+(y1-y0)*w; e=min(1,min(u,1-u)*nx/6)**.5*min(1,min(w,1-w)*ny/3.4)**.5
+            zz=z+h*e*(.85+.40*fb(x*1.2+seed,y*1.7,seed,2)+.06*fb(x*9+seed,y*9,seed,2)); ov=.02*fb(x*4,seed,3)
             v.append((x,y-(ov+.02 if j==0 else 0),zz-(.05*(.5+max(0,fb(x*3,seed,1))) if j==0 else 0)))
     for j in range(ny):
         for i in range(nx): a=j*(nx+1)+i; f.append((a,a+1,a+nx+2,a+nx+1))
     return mesh('snow',v,f,snowm,True)
-conc=mat('conc',(.52,.51,.49),.88,noise_=(.33,.325,.315),bump=.45,bscale=7); concd=mat('concd',(.42,.41,.4),.9,noise_=(.22,.22,.215),bump=.9,bscale=16)
-steel=mat('steel',(.6,.62,.64),.38,.9,bump=.08,bscale=30); galv=mat('galv',(.55,.58,.6),.45,.85,noise_=(.42,.45,.47),bscale=18); dark=mat('dark',(.025,.028,.032),.42); rub=mat('rub',(.012,.012,.014),.5)
-white=mat('white',(.84,.85,.85),.32,coat=.3); red=mat('red',(.55,.035,.025),.35); orange=mat('orange',(.9,.24,.02),.38); copper=mat('copper',(.78,.33,.14),.28,1,noise_=(.6,.22,.09),bscale=9)
+conc=mat('conc',(.52,.51,.49),.88,noise_=(.36,.355,.345),bump=.45,bscale=7,grain=(80,.16,.5,.006,.35)); concd=mat('concd',(.42,.41,.4),.9,noise_=(.22,.22,.215),bump=.9,bscale=16)
+steel=mat('steel',(.6,.62,.64),.38,.9,bump=.08,bscale=30); galv=mat('galv',(.55,.58,.6),.42,.85,noise_=(.42,.45,.47),bscale=18,grain=(60,.14,.05,.002)); dark=mat('dark',(.025,.028,.032),.42); rub=mat('rub',(.012,.012,.014),.5)
+white=mat('white',(.84,.85,.85),.32,coat=.3,grain=(170,.03,.10,.002)); red=mat('red',(.55,.035,.025),.35); orange=mat('orange',(.9,.24,.02),.38); copper=mat('copper',(.78,.33,.14),.28,1,noise_=(.6,.22,.09),bscale=9)
 blue=mat('blue',(.01,.1,.42),.4); green=mat('greenp',(.03,.35,.08),.45); lcd=mat('lcd',(.5,.85,.55),.3,emit=.7)
 ledg=mat('ledg',(.08,1,.25),emit=9); black=mat('blk',(.02,.02,.02),.35)
 # ---------- поверхня й далечінь ----------
@@ -402,9 +418,9 @@ def grp(n):
 RD=1.1; x0,x1=X(0),X(975); xi0,xi1=X(16),X(959); zt=Z(ROOF:=400); zc=Z(418); zf=Z(648)
 bw=brick('wallb',(.62,.6,.56),(.52,.5,.47),(.4,.39,.37),3.1); bwy=brick('wallby',(.62,.6,.56),(.52,.5,.47),(.4,.39,.37),3.1,'YZ'); bcut=brick('cut',(.42,.13,.065),(.33,.095,.05),(.45,.42,.38),4.4)
 wbox(x0,x1,RD,RD+.3,zf,zc,bw,0); wbox(x0,xi0,.03,RD,zf,zc,bwy,0); wbox(xi1,x1,.03,RD,zf,zc,bwy,0); wbox(x0,xi0,0,.04,zf,zc,bcut,0); wbox(xi1,x1,0,.04,zf,zc,bcut,0)
-wbox(x0-.1,x1+.1,-.05,RD+.5,zc,zt+.02,conc,.015); wbox(x0-.12,x1+.12,-.08,RD+.55,zt+.0,zt+.06,mat('memb',(.05,.055,.06),.8,bump=.3,bscale=25),.01)
-wbox(x0-.06,x1+.06,-.2,RD+.4,GZ-.1,zf,mat('plinth',(.3,.3,.3),.85,noise_=(.2,.2,.205),bump=.6,bscale=18),.015); wbox(x0-.1,x1+.1,-.26,.02,zf-.05,zf+.005,conc,.012)
-tl=mat('tile',(.3,.31,.32),.22,noise_=(.22,.225,.23),bscale=5); wbox(xi0,xi1,-.0,RD,zf,zf+.025,tl,0)
+wbox(x0-.1,x1+.1,-.05,RD+.5,zc,zt+.02,conc,.015); wbox(x0-.12,x1+.12,-.08,RD+.55,zt+.0,zt+.06,mat('memb',(.05,.055,.06),.8,bump=.3,bscale=25,grain=(120,.45,.5,.006)),.01)
+wbox(x0-.06,x1+.06,-.2,RD+.4,GZ-.1,zf,mat('plinth',(.3,.3,.3),.85,noise_=(.2,.2,.205),bump=.6,bscale=18,grain=(75,.24,.6,.008,.4)),.015); wbox(x0-.1,x1+.1,-.26,.02,zf-.05,zf+.005,conc,.012)
+tl=mat('tile',(.3,.31,.32),.22,noise_=(.22,.225,.23),bscale=5); wbox(xi0,xi1,-.0,RD,zf,zf+.025,tl,0); gr_=mat('grout',(.13,.135,.14),.9); [wbox(xi0+i*.3-.003,xi0+i*.3+.003,0,RD,zf+.02,zf+.0262,gr_,0) for i in range(1,int((xi1-xi0)/.3)+1)]; [wbox(xi0,xi1,k-.003,k+.003,zf+.02,zf+.0262,gr_,0) for k in(.3,.6,.9)]
 # лоток, труби, світильники
 for k in(.72,.95): wbox(xi0,xi1,k,k+.025,zc-.17,zc-.12,galv,.004)
 for i in range(60): xx=xi0+.1+i*(xi1-xi0-.2)/59; wbox(xx-.012,xx+.012,.72,.97,zc-.165,zc-.15,galv,0)
@@ -423,10 +439,10 @@ def module(cx,y,z,w,h,mt,tilt,yaw=0,roll=0,frame=galv,snow=True):
     for i,c in enumerate(((0,0),(1,0),(1,1),(0,1))): uv.data[i].uv=c
     p=obj('p',me,mt); p.matrix_world=M
     if WIN and snow:
-        nx,ny=26,14; v=[];f=[]
+        nx,ny=72,18; v=[];f=[]
         for j in range(ny+1):
             for i in range(nx+1):
-                u,q=i/nx,j/ny; top=h*(.36+.16*fb(cx*3+u*2.4,z,cx)); e=min(1,min(u,1-u)*9)**.5*(1-q**3)*(1 if j else .7); v.append((-w/2+w*u,-.006-.06*e*(.8+.5*fb(u*3+cx,q*3,2)),top*q-.012))
+                u,q=i/nx,j/ny; top=h*(.34+.13*fb(cx*3+u*1.9,z,cx,2)+.018*fb(cx*5+u*14,z,cx,2)); e=min(1,min(u,1-u)*9)**.5*(1-q**3)*(1 if j else .7); v.append((-w/2+w*u,-.006-.06*e*(.8+.5*fb(u*3+cx,q*3,2)),top*q-.012))
         for j in range(ny):
             for i in range(nx): a=j*(nx+1)+i; f.append((a,a+1,a+nx+2,a+nx+1))
         s=mesh('sn',v,f,snowm,True); s.matrix_world=M
@@ -469,13 +485,20 @@ def equipment():
     OFF=3
     # Solis
     box(46,436,108,68,F,.4,white,.05); box(46,502,108,40,F+.02,.38,mat('sdk',(.055,.06,.07),.45),.05); box(46,500,108,6,F-.006,.05,orange,.004)
-    text(80,462,'solis',23,F,mat('stx',(.03,.035,.04),.4)); text(78,487,'S5-GC',11,F,mat('stg',(.25,.27,.29),.4)); box(113,449,34,26,F-.012,.04,black,.012); box(117,453,26,14,F-.018,.02,lcd,.003)
+    text(80,462,'solis',23,F,mat('stx',(.03,.035,.04),.4)); text(78,487,'S5-GC',11,F,mat('stg',(.055,.06,.07),.4),.0015); box(113,449,34,26,F-.012,.04,black,.012); box(117,453,26,14,F-.018,.02,lcd,.003)
     [cyl(121+i*8,481,2.4,F-.01,.02,ledg if i==0 else steel,14) for i in range(3)]; [cyl(60+i*19,547,5,F+.15,.16,rub,16) for i in range(5)]
     [box(52+i*8,512,3,24,F+.005,.03,dark,.003) for i in range(13)]
+    sc_=mat('scr',(.32,.33,.35),.35,.9); gap=mat('gap',(.05,.052,.056),.6); ink=mat('ink',(.02,.05,.03),.5)
+    def screws(y,*ps,r=1.5):
+        for a,b in ps: cyl(a,b,r,y-.006,.012,sc_,14); box(a-r*.75,b-.18,r*1.5,.36,y-.0075,.004,gap,0)
+    box(50,497.6,100,.5,F-.001,.01,gap,0); screws(F,(53,444),(53,493),(147,493)); box(112.2,448.2,35.6,27.6,F-.0115,.03,gap,.012)
+    [box(119,455+i*3.1,w_,1.1,F-.0195,.004,ink,0) for i,w_ in enumerate((12,8,13))]; [box(135+i*1.9,464-h_,1.1,h_,F-.0195,.004,ink,0) for i,h_ in enumerate((3,6,8,5))]
+    box(114,490,34,5.4,F-.0015,.004,mat('plate',(.62,.64,.66),.4,.5),0); [box(116,491.4+i*1.7,w_,.6,F-.0025,.002,gap,0) for i,w_ in enumerate((20,26))]
+    [cyl(60+i*19,547,5.6,F+.19,.05,mat('nut',(.05,.052,.056),.35),6) for i in range(5)]
     OFF=-14
     # Мікро Deye: сріблястий ребристий
     al=mat('al',(.62,.64,.66),.34,.95,bump=.05,bscale=40); box(192,447,152,7,F+.1,.12,galv,.006); box(208,460,120,64,F+.06,.3,al,.02); [box(211+i*6.6,464,2.6,56,F-.02,.1,al,.004) for i in range(18)]
-    box(236,476,64,30,F-.035,.03,white,.008); text(268,490,'Deye',16,F-.035,blue)
+    box(236,476,64,30,F-.035,.03,white,.008); text(268,490,'Deye',16,F-.035,blue); screws(F-.035,(239,479),(297,479),(239,503),(297,503),r=1.1); [box(a,463,5,58,F+.055,.03,al,.006) for a in(203.5,327.5)]; screws(F+.055,(206,468),(206,516),(330,468),(330,516),r=1.3)
     for i in range(4):
         for k in(-6,6): cyl(222+i*31+k,455,4,F+.1,.12,rub if k<0 else blue,14); tube([(X(222+i*31+k,F+.16),F+.16,Z(455,F)),(X(222+i*31+k,F+.16),F+.18,Z(415,F))],.014,rub if k<0 else red,False)
     [tube([(X(p,F),F+.15,Z(q,F)),(X(p,F),F+.15,Z(646,F))],.026,rub,False) for p,q in((268,520),(103+14,540),(532+14,542),(592+14,542))]; cyl(320,514,2.6,F-.03,.03,ledg,14)
@@ -485,17 +508,19 @@ def equipment():
     cyl(436,493,26,F-.02,.05,orange,64); cyl(436,493,22.5,F-.032,.05,black,64); text(436,493,'Fox',19,F-.034,mat('fxt',(1,.36,.05),.4,emit=.5))
     for p,m_ in((404,rub),(417,red),(455,rub),(468,red)): cyl(p,452,5,F+.1,.12,m_,14); tube([(X(p,F),F+.16,Z(450,F)),(X(p,F),F+.18,Z(415,F))],.014,m_,False)
     cyl(474,493,3,F-.0,.03,mat('ledb',(.1,.4,1),emit=9),14); tube([(X(436,F),F+.15,Z(528,F)),(X(436,F),F+.15,Z(646,F))],.028,rub,False)
+    screws(F+.02,(394,464.5),(478,464.5),(394,521.5),(478,521.5),r=1.5); [box(426+i*4,523,2,4,F+.014,.02,gap,0) for i in range(6)]
     OFF=-50
     # Гібрид Deye
     box(557,432,110,114,F-.04,.42,white,.1); box(566,440,92,74,F-.052,.03,mat('hp',(.7,.72,.73),.3),.06); cyl(612,474,30,F-.07,.05,black,72); cyl(612,474,26,F-.078,.05,mat('hl',(.015,.12,.22),.1,emit=.35),72)
     tube([(X(597,F),F-.085,Z(482,F)),(X(606,F),F-.085,Z(472,F)),(X(613,F),F-.085,Z(478,F)),(X(627,F),F-.085,Z(463,F))],.012,mat('cy',(.2,.8,1),emit=5),False)
     text(612,527,'Deye',18,F-.045,blue); [cyl(594+i*12,509,2.6,F-.06,.03,ledg if i<2 else steel,14) for i in range(4)]; [box(558+k*103,452+i*8,5,4,F-.045,.03,dark,.002) for i in range(9) for k in(0,1)]
+    box(562,515.4,100,.5,F-.041,.01,gap,0); screws(F-.04,(565,439),(659,439),(565,539),(659,539),r=1.5)
     OFF=-64
     # Акумулятор: стійка, чотири збірки
     fr=mat('fr',(.03,.032,.036),.45,.3); box(730,428,116,6,F-.06,.42,fr,.01); box(730,543,116,7,F-.06,.42,fr,.01); [box(a,430,6,116,F-.06,.42,fr,.008) for a in(730,840)]; box(735,433,106,112,F+.2,.1,black,0)
     for i in range(4):
         y=435+i*27.2; box(737,y,102,24,F-.04,.3,mat('bp',(.66,.68,.69),.35,.35),.012); box(743,y+5,42,14,F-.048,.02,black,.006)
-        cyl(804,y+12,5.5,F-.075,.05,red,24); cyl(819,y+12,5.5,F-.075,.05,rub,24); box(828,y+4,4,16,F-.08,.05,steel,.006)
+        cyl(804,y+12,5.5,F-.075,.05,red,24); cyl(819,y+12,5.5,F-.075,.05,rub,24); box(828,y+4,4,16,F-.08,.05,steel,.006); screws(F-.04,(739.6,y+3.2),(739.6,y+20.8),(836.4,y+3.2),(836.4,y+20.8),r=1.0); [box(789+k*2.6,y+5,1.2,14,F-.0415,.01,gap,0) for k in range(4)]; box(743,y+20.4,42,.9,F-.0415,.01,gap,0)
         if i<3: tube([(X(804,F),F-.08,Z(y+12,F)),(X(812,F),F-.13,Z(y+26,F)),(X(819,F),F-.08,Z(y+39,F))],.014,red)
     OFF=-78
     # MakeSkyBlue
@@ -505,6 +530,7 @@ def equipment():
     for r in(11,20): bpy.ops.mesh.primitive_torus_add(location=(X(956,F),F-.055,Z(461,F)),rotation=(math.pi/2,0,0),major_radius=r*K(F),minor_radius=.006); bpy.context.object.data.materials.append(steel)
     box(919,487,74,34,F-.028,.05,orange,.004); box(926,492,36,18,F-.036,.02,black,.004); box(929,495,30,12,F-.042,.02,lcd,.002); [cyl(972+i*11,501,4,F-.04,.03,c,20) for i,c in enumerate((white,green))]
     box(924,524,64,18,F-.06,.12,green,.008); [cyl(931+i*10,533,3.2,F-.068,.02,steel,16) for i in range(6)]
+    screws(F-.02,(922.5,438),(989.5,438),(922.5,483),(989.5,483),(922.5,543),(989.5,543),r=1.2); [box(930+i*5,496+j*3.2,3.2,1.2,F-.0435,.004,ink,0) for i in range(5) for j in range(3) if (i*2+j)%4]; [box(922.5+i*64.7,447+j*4.5,3,1.6,F-.021,.01,gap,0) for i in(0,1) for j in range(7)]
     OFF=0
     # DC між приладами
     for a,b in((617,666),(782,841)):
@@ -690,7 +716,7 @@ for m in bpy.data.materials:
         t2=N.new('ShaderNodeTexCoord'); sx=N.new('ShaderNodeSeparateXYZ'); Lk.new(t2.outputs['Window'],sx.inputs[0]); m2=N.new('ShaderNodeMapRange'); m2.interpolation_type='SMOOTHSTEP'; m2.inputs['From Min'].default_value=.12; m2.inputs['From Max'].default_value=.8; Lk.new(sx.outputs[0],m2.inputs['Value']); m3=N.new('ShaderNodeMix'); m3.data_type='RGBA'; Lk.new(m2.outputs[0],m3.inputs[0]); m3.inputs[6].default_value=(*hc[0],1); m3.inputs[7].default_value=(*hc[1],1); Lk.new(m3.outputs[2],em.inputs[0]); mx=N.new('ShaderNodeMixShader'); Lk.new(e3.outputs[0],mx.inputs[0]); Lk.new(src,mx.inputs[1]); Lk.new(em.outputs[0],mx.inputs[2]); Lk.new(mx.outputs[0],ou.inputs[0])
 # ---------- камера, рендер ----------
 cd=bpy.data.cameras.new('c'); cam=bpy.data.objects.new('c',cd); C.objects.link(cam); cam.location=(0,-D,EYE); cam.rotation_euler=(math.pi/2,0,0); cd.sensor_width=36; cd.lens=36*D/20; cd.shift_y=-EYE/20; cd.clip_end=3000; S.camera=cam
-S.render.engine='CYCLES'; cy=S.cycles; cy.device='CPU'; cy.samples=spp; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.03; cy.use_denoising=True; cy.denoising_input_passes='RGB_ALBEDO_NORMAL'; cy.denoising_prefilter='ACCURATE'; cy.max_bounces=6; cy.diffuse_bounces=3; cy.glossy_bounces=3; cy.sample_clamp_indirect=4; cy.caustics_reflective=cy.caustics_refractive=False
+S.render.engine='CYCLES'; cy=S.cycles; cy.device='CPU'; S.render.threads_mode,S.render.threads=('FIXED',int(os.environ['THREADS'])) if 'THREADS' in os.environ else ('AUTO',4); cy.samples=spp; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.03; cy.use_denoising=True; cy.denoising_input_passes='RGB_ALBEDO_NORMAL'; cy.denoising_prefilter='ACCURATE'; cy.max_bounces=6; cy.diffuse_bounces=3; cy.glossy_bounces=3; cy.sample_clamp_indirect=4; cy.caustics_reflective=cy.caustics_refractive=False
 S.render.resolution_x,S.render.resolution_y=2000,900; S.render.resolution_percentage=int(scale*100); S.view_settings.view_transform='AgX'; S.view_settings.look='AgX - Medium High Contrast' if DARK else 'AgX - High Contrast'; S.view_settings.exposure={'day':.1,'afternoon':.15,'evening':.55,'night':1.05}[tod]
 if VDAY: S.view_settings.exposure={'e':.3,'d':.3,'a':.35,'b':.22,'c':.3}[VAR]
 S.render.image_settings.file_format='PNG'; S.render.filepath=out; 
@@ -703,18 +729,30 @@ if EQ:
         if o.type not in('LIGHT','EMPTY','CAMERA') and o not in keep: o.hide_render=True
         if o.type=='LIGHT' and o.data.type=='POINT': o.hide_render=True
     TG.hide_render=True
-    gp=mesh('catch',[(-14,-6.3,GZ),(16,-6.3,GZ),(16,30,GZ),(-14,30,GZ)],[(0,1,2,3)],mat('catch',(.09,.16,.04),1)); gp.is_shadow_catcher=True
+    gp=mesh('catch',[(-14,-6.3,GZ),(16,-6.3,GZ),(16,30,GZ),(-14,30,GZ)],[(0,1,2,3)],mat('catch',(.20,.215,.235) if WIN else (.09,.16,.04),1)); gp.is_shadow_catcher=True   # відсвіт від землі: сніг або трава
     S.render.film_transparent=True; S.render.image_settings.color_mode='RGBA'; S.render.use_border=S.render.use_crop_to_border=True
-    S.render.border_min_x,S.render.border_max_x=.1,.9; S.render.border_min_y,S.render.border_max_y=0,1-270/900
-    if os.environ.get('WALL')!='1': bpy.ops.render.render(write_still=True)
+    # LAYERS: які шари рахувати. Рендеримо лише ділянки з навісом і лічильником (схема 1600×900), решта кадру прозора; off і wall картка показує тільки над навісом. CROP=x0,y0,x1,y1: пробний фрагмент
+    import cv2
+    L_=os.environ.get('LAYERS','equip,off,wall').split(','); S.render.use_persistent_data=True; CR=os.environ.get('CROP'); CR=CR and [tuple(float(v) for v in CR.split(','))]; kx=S.render.resolution_x*scale; ky=S.render.resolution_y*scale
+    def shoot(path,regs):
+        full=np.zeros((round(630*scale),round(1600*scale),4),np.uint8)
+        for x0,y0,x1,y1 in CR or regs:
+            S.render.border_min_x,S.render.border_max_x=(200*scale+x0*scale+.2)/kx,(200*scale+x1*scale+.2)/kx; S.render.border_min_y,S.render.border_max_y=1-(y1*scale-.2)/ky,1-(y0*scale-.2)/ky; S.render.filepath=path+'.part.png'; bpy.ops.render.render(write_still=True)
+            q=cv2.imread(path+'.part.png',-1); os.remove(path+'.part.png'); a,b=round(x0*scale),round((y0-270)*scale)
+            if CR: full=q
+            else: assert q.shape[:2]==(round((y1-y0)*scale),round((x1-x0)*scale)),(q.shape,x0,y0,x1,y1); full[b:b+q.shape[0],a:a+q.shape[1]]=q
+        cv2.imwrite(path,full)
+    SH=[(0,290,830,690)]
+    if 'equip' in L_: shoot(out,[(0,290,870,725),(870,445,1225,665),(1225,440,1500,850),(1500,270,1600,850)])   # навіс, кабелі над двором, лічильник, кабель на стовпі
     lo=mat('lampoff',(.5,.5,.48),.35)
     for o in LMP: o.hide_render=True
     for o in LFX: o.data.materials.clear(); o.data.materials.append(lo)
     for k in('ledg','ledb','lcd','hl','cy','fxt'):
         if k in MATS: b_=MATS[k].node_tree.nodes['Principled BSDF']; b_.inputs['Emission Strength'].default_value=0; b_.inputs['Base Color'].default_value=tuple(c*.25 for c in b_.inputs['Base Color'].default_value[:3])+(1,)
-    if os.environ.get('WALL')!='1': S.render.filepath=out.replace('.png','-off.png'); bpy.ops.render.render(write_still=True)
+    if 'off' in L_: shoot(out.replace('.png','-off.png'),SH)
     for o in GR['dev']: o.hide_render=True
-    S.render.filepath=out.replace('.png','-wall.png'); bpy.ops.render.render(write_still=True); raise SystemExit
+    if 'wall' in L_: shoot(out.replace('.png','-wall.png'),SH)
+    raise SystemExit
 bpy.ops.render.render(write_still=True)
 if VAR=='e' and os.environ.get('PARTS')=='1':   # фрагменти навісу: лампи й екрани згасли; той самий без обладнання
     import cv2

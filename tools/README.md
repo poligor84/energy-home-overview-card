@@ -8,12 +8,13 @@ python3 nosun.py source-summer-day.jpg scene-night-base.png            # осн�
 python3 upscale.py RealESRGAN_x4plus.pth                              # hi-sun.png, hi-night.png
 # зима: кущі й снігове поле рендеряться в Blender, результат лежить поруч із grade.py
 for a in "bare 21 14 800" "bare 22 19 1000" "bare 23 14 760" "bare 24 14 760" "twig 1 14 800" "twig 4 14 720" "leaf 2 14 800" "leaf 6 14 720" "leaf 12 19 1000" "fir 3 14 720" "reed 31 14 420" "reed 32 14 420" "grass 9 15 460"; do set -- $a; python3 bush.py $1 $2 $3 $1$2.npz $4 24; done
-python3 snowfield.py field.npy 2688 12 && SUN=0 python3 snowfield.py field-sky.npy 2688 8
+python3 snowfield.py field.npy 2688 10 && SUN=0 python3 snowfield.py field-sky.npy 2688 6 && LAMPS=1 python3 snowfield.py field-lamp.npy 2688 12
 python3 grade.py winter-day autumn-day                                # денні фони; без аргументів усі
 python3 grade.py winter-evening winter-night                          # вечірні й нічні окремо
 python3 tex.py                                                        # текстури панелей
-EQ=1 VAR=e python3 scene.py winter night 0 "$PWD/eq.png" 1.5 12       # eq.png, eq-off.png, eq-wall.png
-python3 layer.py eq.png ../equip-winter-night.webp winter             # тінь, трава чи сніг біля основи
+EQ=1 VAR=e python3 scene.py winter night 0 "$PWD/eq.png" 2.4 16       # eq.png, eq-off.png, eq-wall.png
+python3 layer.py eq.png ../equip-winter-night.webp winter             # тінь, трава чи замет біля основи; так само off і wall
+python3 afternoon.py equip-winter-day.png ../equip-winter-afternoon.webp winter   # шар після обіду з денного (layer.py вміє писати й png)
 python3 dusk.py ../equip-winter-evening.webp                          # лише вечірні шари, один раз: тон під сутінки
 ```
 

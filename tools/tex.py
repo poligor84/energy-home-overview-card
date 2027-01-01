@@ -17,7 +17,7 @@ def mono(name,bg,line,bus,nx=6,ny=20,half=True,frame=(205,210,214),gap=(230,235,
             for c in ((x+1,y+1),(x+cw-1,y+1),(x+1,y+ch-1),(x+cw-1,y+ch-1)): d.regular_polygon((c[0],c[1],6),4,fill=gap,rotation=45)
     im.save(name)
 mono('mono.png',(14,24,58),0,(70,86,125))
-mono('black.png',(12,13,17),0,(30,32,38),frame=(14,14,16),gap=(16,17,21))
+mono('black.png',(15,17,22),0,(40,43,51),frame=(14,14,16),gap=(26,28,34))
 mono('bif.png',(10,58,66),0,(90,150,155),nx=6,ny=12,half=False,frame=(190,200,205),gap=(150,190,195))
 # полікристал
 W,H=720,1240; im=Image.new('RGB',(W,H),(214,218,222)); d=ImageDraw.Draw(im); m=18; d.rectangle([m,m,W-m,H-m],fill=(150,170,200)); cw=(W-2*m-8)/6; ch=(H-2*m-8)/10
