@@ -1,18 +1,32 @@
+"""Шар обладнання з рендера scene.py у файл картки: тінь на землі, трава або замет біля цоколя й ніжок лічильника.
+Запуск: python3 layer.py eq.png ../equip-winter-day.webp [winter]. Рендер off і wall вужчий (лише навіс), тут його доповнено до повного кадру."""
 import cv2,numpy as np,sys
-src,dst=sys.argv[1:3]; e=cv2.imread(src,-1).astype(np.float32); H,W=e.shape[:2]; k=W/1600; a=e[...,3]/255; rgb=e[...,:3]
-Y,X=np.mgrid[0:H,0:W].astype(np.float32); X/=k; Y=Y/k+270
+src,dst=sys.argv[1:3]; WI=len(sys.argv)>3; DARK='evening' in dst or 'night' in dst; e=cv2.imread(src,-1).astype(np.float32); H=e.shape[0]; W=round(H*1600/630); k=W/1600
+if e.shape[1]<W: e=np.pad(e,((0,0),(0,W-e.shape[1]),(0,0)))
+a=e[...,3]/255; rgb=e[...,:3]; Y,X=np.mgrid[0:H,0:W].astype(np.float32); X/=k; Y=Y/k+270; r=np.random.RandomState(3)
+ss=lambda p,q,v:(lambda t:t*t*(3-2*t))(np.clip((v-p)/(q-p),0,1))
+def n1(x,s,seed):   # плавний шум уздовж цоколя
+    v=np.random.RandomState(seed).rand(4096); u=np.asarray(x)/s+50; i=np.floor(u).astype(int); f=u-i; f=f*f*(3-2*f); return v[i]*(1-f)+v[i+1]*f
 sh=np.clip((14-rgb.max(2))/8,0,1)*(a<.975)          # тінь на землі
-WI=len(sys.argv)>3; c=np.polyfit([30,400,780],[658.62,619.23,578.77],2); base=np.polyval(c,np.clip(X[0],20,806))+.6
-d=Y-base[None]; w_=np.clip((1240-X)/260,0,1); w_=w_*w_*(3-2*w_); fade=np.where(d>0,1-w_*(1-np.clip(1-d/85,0,1)),1)*(.35 if 'evening' in dst else 1)
-fade*=np.clip((848-Y)/26,0,1)
-a=a*(1-sh)+a*(.52 if not WI else .4)*fade*sh
-# трава перед цоколем і ніжками: нижній край не рівний, а сховане в травинках
-r=np.random.RandomState(3); hgt=np.zeros(W,np.float32)
-for i in range(1500):
-    x=r.uniform(12,812)*k; w=r.uniform(.7,1.6)*k; h=r.uniform(.25,1)**1.3*np.interp(x/k,[20,806],[9,4] if not WI else [4,2]); xs=np.arange(int(max(0,x-w*2)),int(min(W,x+w*2+1))); hgt[xs]=np.maximum(hgt[xs],h*np.clip(1-np.abs(xs-x)/(w*2),0,1))
-m=np.clip((d+hgt[None])*k+.5,0,1)*(X<812)*(d<2.5)*(1-sh); rgb=rgb*(1-m[...,None]); a=a*(1-m)+(.4 if not WI else .12)*m   # травинки в тіні цоколя
-for x0,x1,yb in((1308,1328,846),(1408,1430,846)):
-    hg=np.zeros(W,np.float32)
-    for i in range(26): x=r.uniform(x0,x1)*k; w=r.uniform(.7,1.4)*k; h=r.uniform(2,9); xs=np.arange(int(x-w*2),int(x+w*2+1)); hg[xs]=np.maximum(hg[xs],h*np.clip(1-np.abs(xs-x)/(w*2),0,1))
-    z=(X>x0)&(X<x1); a*=1-np.clip((Y-yb+hg[None])*k+.5,0,1)*z
-out=np.dstack([rgb,np.clip(a,0,1)*255]).round().astype(np.uint8); cv2.imwrite(dst,out,[cv2.IMWRITE_WEBP_QUALITY,88])
+c=np.polyfit([30,400,780],[658.62,619.23,578.77],2); low=lambda x:np.polyval(c,np.clip(x,20,806))+.6; d=Y-low(X[0])[None]
+w_=ss(0,1,(1240-X)/260); fade=np.where(d>0,1-w_*(1-np.clip(1-d/85,0,1)),1)*(.35 if 'evening' in dst else 1)*np.clip((848-Y)/26,0,1)
+a=a*(1-sh)+a*(.52 if not WI else .46)*fade*sh
+SHC=np.array([96,60,34] if not DARK else [40,22,10],np.float32)
+if WI: rgb=rgb*(1-sh[...,None])+SHC*sh[...,None]   # на снігу тінь синя
+LEG=((1308,1328,846),(1408,1430,846))
+if WI:   # замет: м'яка нерівна лінія, сніг фону закриває низ
+    x=X[0]; top=1.8+4.2*n1(x,46,1)*n1(x,130,2)*1.5+.9*n1(x,9,3)+.35*n1(x,2.6,4); m=ss(-.45,.45,d+top[None])*(X<812); m*=1-sh
+    for x0,x1,yb in LEG: u=(X-(x0+x1)/2)/(x1-x0); m=np.maximum(m,ss(-.5,.5,Y-yb+5.5*np.exp(-(u/.75)**2)*(.9+.2*n1(X[0],3,5))[None])*(X>x0-2)*(X<x1+2))
+    yi=np.clip(((low(x)+3.5-270)*k).astype(int),0,H-1); sa=(a*sh)[yi,np.arange(W)]; sa=cv2.GaussianBlur(sa[None].astype(np.float32),(0,0),3*k)[0]*(x<812)   # тінь цоколя лежить і на заметі
+    rgb=rgb*(1-m[...,None])+SHC*m[...,None]; a=a*(1-m)+sa[None]*m
+else:    # окремі вигнуті травинки, купками
+    q=4 if k<2 else 2; B=np.zeros((H*q,W*q),np.uint8); P=lambda x,y:(x*k*q*16,(y-270)*k*q*16)
+    def blade(x,y,h,w,lean):
+        t=np.linspace(0,1,7); cx=x+lean*h*t**1.8; cy=y-h*t*(1-.10*abs(lean)*t); hw=w*(1-t)**.75*.5; p=np.concatenate([np.stack([cx-hw,cy],1),np.stack([cx+hw,cy],1)[::-1]]); cv2.fillPoly(B,[np.array([P(*v) for v in p]).round().astype(np.int32)],255,cv2.LINE_AA,4)
+    for i in range(3400):
+        x=r.uniform(12,812); s=np.interp(x,[20,806],[1.,.55]); cl=n1(x,17,7)*n1(x,60,8)*2; h=(1.6+9.5*r.rand()**1.9*cl+2.2*r.rand())*s; blade(x,low(x)+1.5,h,r.uniform(.7,1.5)*s,r.normal(0,.38))
+    for x0,x1,yb in LEG:
+        for i in range(46): blade(r.uniform(x0-1,x1+1),yb+1.5,r.uniform(2,10)*r.uniform(.5,1),r.uniform(.7,1.3),r.normal(0,.35))
+    g=cv2.resize(B,(W,H),interpolation=cv2.INTER_AREA).astype(np.float32)/255; near=(X<812)|(X>1290); g=np.maximum(g*near,((d>.3)&(d<2.5)&(X<812))*1.); m=g*(1-sh); cs=.30*ss(9,0,np.abs(d+3))   # травинки в легкій тіні цоколя
+    rgb=rgb*(1-m[...,None]); a=a*(1-m)+cs*m*(X<812)
+out=np.dstack([rgb,np.clip(a,0,1)*255]).round().clip(0,255).astype(np.uint8); cv2.imwrite(dst,out,[cv2.IMWRITE_WEBP_QUALITY,86])
