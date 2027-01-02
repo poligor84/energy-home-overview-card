@@ -61,6 +61,7 @@ cards:
 | `pack1_energy` … | необов’язково: сенсор залишку. Без нього залишок = заряд × ємність |
 | `micro_on_gen_port`, `fox_on_gen_port` | `true`, якщо мікроінвертор підключено до порту GEN гібрида |
 | `voltage_min`, `voltage_max` | межі напруги, типово 207 і 253 В (230 В ±10 %) |
+| `meter_l1_current` … `meter_l3_current` | струм фаз на загальному лічильнику, А. Типово `sensor.strum_faza_a`, `…_b`, `…_c` |
 | `heat_boiler_1`, `heat_boiler_2`, `heat_gas` | вимикач, сенсор потужності, `climate` або `water_heater` |
 | `heat_t1` … `heat_t4` | температури котельні |
 | `home_power` | власний сенсор споживання замість розрахунку |

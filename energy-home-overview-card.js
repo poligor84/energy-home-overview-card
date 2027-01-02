@@ -1,7 +1,7 @@
-/* energy-home-overview-card v0.8.2 — загальний дашборд енергосистеми для Home Assistant.
+/* energy-home-overview-card v0.8.3 — загальний дашборд енергосистеми для Home Assistant.
  * Фон — зображення автора репозиторію; обладнання — власний 3D-рендер (Blender). */
 (() => {
-const TAG = "energy-home-overview-card", VERSION = "0.8.2";
+const TAG = "energy-home-overview-card", VERSION = "0.8.3";
 if (customElements.get(TAG)) return;
 const BASE = new URL(".", import.meta.url).href; // зображення лежать поруч із цим файлом
 const VER = new URL(import.meta.url).search; // ?v=… ресурсу діє і на зображення
@@ -15,6 +15,9 @@ const F = {
   grid_l1_voltage: ["L1 · напруга", ["Deye Grid L1 Voltage"]],
   grid_l2_voltage: ["L2 · напруга", ["Deye Grid L2 Voltage"]],
   grid_l3_voltage: ["L3 · напруга", ["Deye Grid L3 Voltage"]],
+  meter_l1_current: ["L1 · струм", [], ["sensor.strum_faza_a"]],
+  meter_l2_current: ["L2 · струм", [], ["sensor.strum_faza_b"]],
+  meter_l3_current: ["L3 · струм", [], ["sensor.strum_faza_c"]],
   grid_frequency: ["Частота", ["Deye Grid Frequency"]],
   grid_connected: ["Стан мережі", ["Deye Grid"]],
   import_today: ["Спожито з мережі сьогодні", ["Deye Today Energy Import"], ["sensor.spozhivannia_daily"]],
@@ -395,8 +398,8 @@ class EnergyOverviewCard extends HTMLElement {
       <text class="mt" x="${MX}" y="264">Загальний лічильник</text>
       <rect x="${m0 + 17}" y="281" width="176" height="230" rx="6" fill="${d ? "#b9e3c2" : "#c5d3bd"}"/><path d="M${m0 + 17} 281h176v60l-176 90z" fill="#fff" opacity=".13"/>
       <text class="lcd big" x="${MX}" y="327" data-m="p"></text><g data-zap class="zap" style="--mx:${MX}px"><path class="spark" d="M9 -37L-23 6H-4L-10 37L23 -8H4L16 -37z" fill="#ffd23c" stroke="#17251b" stroke-width="4" stroke-linejoin="round"/></g><text class="lcd dir" x="${MX}" y="352" data-m="dir"></text>
-      ${[0, 1, 2].map(i => { const y = 384 + i * 45; return `<text class="lcd l" x="${m0 + 27}" y="${y}">L${i + 1}</text><text class="lcd u" x="${m0 + 55}" y="${y}" data-m="u${i}"></text><text class="lcd w" x="${m0 + 184}" y="${y}" data-m="w${i}"></text>
-        <rect x="${m0 + 28}" y="${y + 8}" width="156" height="7" rx="3.5" fill="#17251b" opacity=".16" class="ph"/><rect data-m="b${i}" x="${m0 + 28}" y="${y + 8}" width="0" height="7" rx="3.5" fill="#17251b" class="ph"/>`; }).join("")}
+      ${[0, 1, 2].map(i => { const y = 384 + i * 45; return `<text class="lcd l" x="${m0 + 27}" y="${y}">L${i + 1}</text><text class="lcd u" x="${m0 + 55}" y="${y}" data-m="u${i}"></text><text class="lcd w" x="${m0 + 184}" y="${y}" data-m="w${i}"></text><text class="lcd w a" x="${m0 + 184}" y="${y + 21}" data-m="a${i}"></text>
+        <rect data-m="t${i}" x="${m0 + 28}" y="${y + 11}" width="156" height="7" rx="3.5" fill="#17251b" opacity=".16" class="ph"/><rect data-m="b${i}" x="${m0 + 28}" y="${y + 11}" width="0" height="7" rx="3.5" fill="#17251b" class="ph"/>`; }).join("")}
       <text class="lcd big1 arr" x="${MX}" y="345" data-m="arr"></text><text class="lcd big1" x="${MX}" y="422" data-m="n1"></text><text class="lcd big2" x="${MX}" y="478" data-m="n2"></text>
       <circle class="led" cx="${m0 + 30}" cy="545" r="6"/><text class="mt sm" x="${m0 + 43}" y="550" style="text-anchor:start" data-m="led"></text>
       <text class="mt sm" x="${MX}" y="571" data-m="imp"></text><text class="mt sm" x="${MX}" y="591" data-m="exp"></text>`);
@@ -553,7 +556,9 @@ class EnergyOverviewCard extends HTMLElement {
     m.phases.forEach((p, i) => {
       const v = m.volts[i], bad = v != null && (v < lo || v > hi);
       text(`[data-m="u${i}"]`, v == null ? "—" : `${nf(v, 0)} В`, bad ? "#b3140a" : null);
-      text(`[data-m="w${i}"]`, p == null ? "—" : pw(p)); q(`[data-m="b${i}"]`).setAttribute("width", 156 * Math.abs(p ?? 0) / peak);
+      text(`[data-m="w${i}"]`, p == null ? "—" : pw(p)); const key = `meter_l${i + 1}_current`, a = this.num(key), wide = this.ids[key] ? 96 : 156; // є сенсор струму: смужка коротша, струм праворуч від неї
+      text(`[data-m="a${i}"]`, this.ids[key] ? (a == null ? "—" : `${nf(a, 1)} А`) : "");
+      q(`[data-m="t${i}"]`).setAttribute("width", wide); q(`[data-m="b${i}"]`).setAttribute("width", wide * Math.abs(p ?? 0) / peak);
     });
     text('[data-m="led"]', m.meterFrom === "ct" ? "за даними CT Deye" : "дані з лічильника");
     q(".led").style.animationDuration = `${Math.min(6, Math.max(.35, 3600 / Math.max(1, Math.abs(m.meter ?? 0))))}s`;
@@ -634,7 +639,7 @@ text{fill:${INK};text-anchor:middle;font-variant-numeric:tabular-nums}
 .dev{cursor:pointer;outline:none}.hit{fill:transparent}.dev:hover .plate,.dev:focus-visible .plate{fill-opacity:.94;stroke:#fff;stroke-width:2}
 .dev:focus-visible>rect:not(.hit):not(.plate):first-of-type{stroke:#fff;stroke-width:4}
 .mt{fill:#17222d;font-size:16px;font-weight:600}.mt.sm{font-size:15px;font-weight:500}
-.lcd{fill:#13211a;font-weight:600}.big{font-size:34px;font-weight:800}.dir{font-size:18px}.l,.u,.w{font-size:17px}.l,.u{text-anchor:start}.w{text-anchor:end}
+.lcd{fill:#13211a;font-weight:600}.big{font-size:34px;font-weight:800}.dir{font-size:18px}.l,.u,.w{font-size:17px}.l,.u{text-anchor:start}.w{text-anchor:end}.a{font-size:16px}
 .led{fill:#7a2a22}.led.on{animation:led 2s steps(1) infinite}@keyframes led{0%{fill:#ff4030}18%{fill:#7a2a22}}
 .far{position:absolute;inset:-30px;background-size:cover;background-position:50% 50%;filter:blur(14px)}
 .wire path{fill:none;stroke-linejoin:round}.wire:not(.on){display:none}
